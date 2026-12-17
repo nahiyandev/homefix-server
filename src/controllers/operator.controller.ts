@@ -178,6 +178,7 @@ export const getOperatorAnalytics = async (
         monthlyRevenue: summary.monthlyRevenue,
         averageRating: ratingStats.averageRating,
         reviewCount: ratingStats.reviewCount,
+        totalReviews: ratingStats.reviewCount,
         totalPatients: summary.totalPatients,
         dailyBreakdown: dailyRows.map((row) => ({
           date: row._id,
