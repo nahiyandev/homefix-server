@@ -11,4 +11,11 @@ operatorRouter.get(
   getOperatorAnalytics
 );
 
+operatorRouter.get(
+  "/operator",
+  authenticate,
+  requireRole("operator"),
+  getOperatorAnalytics
+);
+
 export default operatorRouter;

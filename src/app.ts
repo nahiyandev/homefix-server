@@ -41,6 +41,7 @@ app.use("/api/appointments", appointmentRouter);
 app.use("/api/payments", paymentRouter);
 app.use("/api/slots", slotRouter);
 app.use("/api/operator", operatorRouter);
+app.use("/api/analytics", operatorRouter);
 app.use("/api/admin", adminRouter);
 app.use("/api/ai", aiRouter);
 
