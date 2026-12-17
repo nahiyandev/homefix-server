@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { Appointment } from "../models/appointment.model";
 import { Transaction } from "../models/transaction.model";
 import { USER_ROLES, User, type UserRole } from "../models/user.model";
+import { validateAllowedBody } from "../utils/field-guard";
 import { buildPaginatedResponse, parsePagination } from "../utils/pagination";
 import { sendError } from "../utils/http-error";
 
@@ -233,7 +234,13 @@ export const verifyDoctor = async (
     return;
   }
 
-  const body = (req.body ?? {}) as Record<string, unknown>;
+  const verifyGuard = validateAllowedBody(req.body, ["verified", "reason"]);
+  if (!verifyGuard.ok) {
+    sendError(res, 403, verifyGuard.message);
+    return;
+  }
+
+  const body = verifyGuard.data;
   if (typeof body.verified !== "boolean") {
     sendError(res, 400, "The 'verified' field must be a boolean.");
     return;
@@ -342,7 +349,13 @@ export const updateUserRole = async (
     return;
   }
 
-  const body = (req.body ?? {}) as Record<string, unknown>;
+  const roleGuard = validateAllowedBody(req.body, ["role"]);
+  if (!roleGuard.ok) {
+    sendError(res, 403, roleGuard.message);
+    return;
+  }
+
+  const body = roleGuard.data;
   const nextRole =
     typeof body.role === "string" ? body.role.trim().toLowerCase() : "";
 
@@ -391,7 +404,13 @@ export const updateUserSuspension = async (
     return;
   }
 
-  const body = (req.body ?? {}) as Record<string, unknown>;
+  const suspendGuard = validateAllowedBody(req.body, ["suspended"]);
+  if (!suspendGuard.ok) {
+    sendError(res, 403, suspendGuard.message);
+    return;
+  }
+
+  const body = suspendGuard.data;
   if (typeof body.suspended !== "boolean") {
     sendError(res, 400, "The 'suspended' field must be a boolean.");
     return;

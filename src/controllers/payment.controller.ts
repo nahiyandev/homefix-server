@@ -9,6 +9,7 @@ import {
   initiateSslCommerzSession,
   validateSslCommerzPayment,
 } from "../services/sslcommerz.service";
+import { validateAllowedBody } from "../utils/field-guard";
 import { sendError } from "../utils/http-error";
 
 const readParam = (req: Request, key: string): string => {
@@ -162,7 +163,17 @@ export const initiatePayment = async (
     return;
   }
 
-  const body = (req.body ?? {}) as Record<string, unknown>;
+  const guard = validateAllowedBody(
+    req.body,
+    ["appointmentId"],
+    ["amount", "consultationFee", "patient", "doctor"]
+  );
+  if (!guard.ok) {
+    sendError(res, 403, guard.message);
+    return;
+  }
+
+  const body = guard.data;
   const appointmentId =
     typeof body.appointmentId === "string" ? body.appointmentId.trim() : "";
 

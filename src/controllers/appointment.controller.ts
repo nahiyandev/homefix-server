@@ -5,6 +5,7 @@ import { Prescription, type IPrescription } from "../models/prescription.model";
 import { Review } from "../models/review.model";
 import { Slot } from "../models/slot.model";
 import { User } from "../models/user.model";
+import { validateAllowedBody } from "../utils/field-guard";
 import { buildPaginatedResponse, parsePagination } from "../utils/pagination";
 import {
   getTodayUtcMidnight,
@@ -380,7 +381,17 @@ export const updateAppointmentStatus = async (
     return;
   }
 
-  const body = (req.body ?? {}) as Record<string, unknown>;
+  const statusGuard = validateAllowedBody(
+    req.body,
+    ["status"],
+    ["patient", "doctor", "consultationFee"]
+  );
+  if (!statusGuard.ok) {
+    sendError(res, 403, statusGuard.message);
+    return;
+  }
+
+  const body = statusGuard.data;
   const nextStatus = typeof body.status === "string" ? body.status.trim() : "";
 
   if (nextStatus !== "Confirmed" && nextStatus !== "Completed") {
@@ -446,7 +457,17 @@ export const createAppointmentPrescription = async (
     return;
   }
 
-  const body = (req.body ?? {}) as Record<string, unknown>;
+  const rxGuard = validateAllowedBody(
+    req.body,
+    ["medicines", "advice"],
+    ["doctor", "patient", "appointment"]
+  );
+  if (!rxGuard.ok) {
+    sendError(res, 403, rxGuard.message);
+    return;
+  }
+
+  const body = rxGuard.data;
   const rawMedicines = body.medicines;
   const advice = typeof body.advice === "string" ? body.advice.trim() : "";
 
@@ -523,7 +544,17 @@ export const createAppointment = async (
     return;
   }
 
-  const body = (req.body ?? {}) as Record<string, unknown>;
+  const createGuard = validateAllowedBody(
+    req.body,
+    ["doctorId", "date", "slotId", "slotTime", "reason"],
+    ["patient", "consultationFee"]
+  );
+  if (!createGuard.ok) {
+    sendError(res, 403, createGuard.message);
+    return;
+  }
+
+  const body = createGuard.data;
   const doctorId =
     typeof body.doctorId === "string" ? body.doctorId.trim() : "";
   const slotId = typeof body.slotId === "string" ? body.slotId.trim() : "";

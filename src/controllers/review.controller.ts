@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { Appointment } from "../models/appointment.model";
 import { Review } from "../models/review.model";
 import { User } from "../models/user.model";
+import { validateAllowedBody } from "../utils/field-guard";
 import { getSingleDoctorRatingStats } from "../utils/ratings";
 import { sendError } from "../utils/http-error";
 
@@ -21,7 +22,17 @@ export const createReview = async (
     return;
   }
 
-  const body = (req.body ?? {}) as Record<string, unknown>;
+  const guard = validateAllowedBody(
+    req.body,
+    ["appointmentId", "rating", "feedback"],
+    ["patient", "doctor"]
+  );
+  if (!guard.ok) {
+    sendError(res, 403, guard.message);
+    return;
+  }
+
+  const body = guard.data;
   const appointmentId =
     typeof body.appointmentId === "string" ? body.appointmentId.trim() : "";
   const rating = Number(body.rating);

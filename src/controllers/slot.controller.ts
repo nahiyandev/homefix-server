@@ -9,7 +9,18 @@ import {
   parseTimeToMinutes,
   timesOverlap,
 } from "../utils/time";
+import { validateAllowedBody } from "../utils/field-guard";
 import { sendError } from "../utils/http-error";
+
+const SLOT_ALLOWED_FIELDS = [
+  "date",
+  "startTime",
+  "endTime",
+  "fee",
+  "mode",
+] as const;
+
+const SLOT_EXTRA_PROTECTED_FIELDS = ["doctor"] as const;
 
 const formatSlot = (slot: ISlot) => ({
   id: String(slot._id),
@@ -167,9 +178,17 @@ export const createSlot = async (
     return;
   }
 
-  const validation = validateSlotPayload(
-    (req.body ?? {}) as Record<string, unknown>
+  const guard = validateAllowedBody(
+    req.body,
+    SLOT_ALLOWED_FIELDS,
+    SLOT_EXTRA_PROTECTED_FIELDS
   );
+  if (!guard.ok) {
+    sendError(res, 403, guard.message);
+    return;
+  }
+
+  const validation = validateSlotPayload(guard.data);
 
   if (!validation.valid) {
     sendError(res, 400, validation.error);
@@ -244,7 +263,17 @@ export const updateSlot = async (
       return;
     }
 
-    const body = (req.body ?? {}) as Record<string, unknown>;
+    const guard = validateAllowedBody(
+      req.body,
+      SLOT_ALLOWED_FIELDS,
+      SLOT_EXTRA_PROTECTED_FIELDS
+    );
+    if (!guard.ok) {
+      sendError(res, 403, guard.message);
+      return;
+    }
+
+    const body = guard.data;
     const mergedPayload: Record<string, unknown> = {
       date: body.date !== undefined ? body.date : slot.date,
       startTime: body.startTime !== undefined ? body.startTime : slot.startTime,

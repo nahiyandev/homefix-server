@@ -1,5 +1,22 @@
 import type { Request, Response } from "express";
+import { validateAllowedBody } from "../utils/field-guard";
 import { sendError } from "../utils/http-error";
+
+const BASE_PROFILE_ALLOWED_FIELDS = [
+  "name",
+  "bio",
+  "phone",
+  "profileImage",
+] as const;
+
+const OPERATOR_PROFILE_ALLOWED_FIELDS = [
+  ...BASE_PROFILE_ALLOWED_FIELDS,
+  "department",
+  "clinic",
+  "location",
+  "licenseNumber",
+  "consultationFee",
+] as const;
 
 const isValidHttpUrl = (value: string): boolean => {
   try {
@@ -21,15 +38,18 @@ export const updateProfile = async (
     return;
   }
 
-  const body = (req.body ?? {}) as Record<string, unknown>;
+  const allowedFields =
+    user.role === "operator"
+      ? OPERATOR_PROFILE_ALLOWED_FIELDS
+      : BASE_PROFILE_ALLOWED_FIELDS;
 
-  if (
-    typeof body.role === "string" &&
-    body.role.trim().toLowerCase() !== user.role
-  ) {
-    sendError(res, 403, "You are not allowed to change your account role.");
+  const guard = validateAllowedBody(req.body, allowedFields);
+  if (!guard.ok) {
+    sendError(res, 403, guard.message);
     return;
   }
+
+  const body = guard.data;
 
   if (body.name !== undefined) {
     if (typeof body.name !== "string" || !body.name.trim()) {

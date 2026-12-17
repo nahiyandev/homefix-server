@@ -3,16 +3,29 @@ import type { Request, Response } from "express";
 import { OAuth2Client } from "google-auth-library";
 import { env } from "../config/env";
 import { User } from "../models/user.model";
+import { validateAllowedBody } from "../utils/field-guard";
 import { signAuthToken } from "../utils/jwt";
 import { validateRegistrationInput } from "../utils/validation";
 import { sendError } from "../utils/http-error";
 
 const googleClient = new OAuth2Client();
 
+const REGISTER_ALLOWED_FIELDS = [
+  "name",
+  "email",
+  "password",
+  "role",
+  "profileImage",
+] as const;
+
 export const register = async (req: Request, res: Response): Promise<void> => {
-  const validation = validateRegistrationInput(
-    (req.body ?? {}) as Record<string, unknown>
-  );
+  const guard = validateAllowedBody(req.body, REGISTER_ALLOWED_FIELDS);
+  if (!guard.ok) {
+    sendError(res, 403, guard.message);
+    return;
+  }
+
+  const validation = validateRegistrationInput(guard.data);
 
   if (!validation.valid || !validation.data) {
     sendError(res, 400, validation.error ?? "Invalid registration details.");
