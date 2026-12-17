@@ -1,5 +1,25 @@
 import { env } from "../config/env";
 import { Department } from "../models/department.model";
+import type { RoleScopedAccountContext } from "./ai-data-intent.service";
+
+export class AiUnavailableError extends Error {
+  constructor(
+    message = "AI assistant is unavailable right now. Please try again later."
+  ) {
+    super(message);
+    this.name = "AiUnavailableError";
+  }
+}
+
+const getGeminiApiKeyLazy = (): string => {
+  const key = (process.env.GEMINI_API_KEY ?? env.geminiApiKey ?? "").trim();
+  if (!key) {
+    throw new AiUnavailableError(
+      "AI assistant is unavailable right now. Please try again later."
+    );
+  }
+  return key;
+};
 
 export const FIXED_HEALTH_DISCLAIMER =
   "This assistant gives general health information only. It is not a diagnosis. Please consult a verified doctor.";
@@ -24,6 +44,7 @@ export interface StructuredHealthReply {
   isEmergency: boolean;
   urgentWarning?: string;
   summary: string;
+  accountDetails?: string[];
   possibleAreas: string[];
   selfCare: string[];
   warningSigns: string[];
@@ -53,7 +74,10 @@ const hasEmergencySignal = (message: string): boolean => {
   return EMERGENCY_PATTERNS.some((pattern) => pattern.test(message));
 };
 
-const buildSystemInstruction = (departments: string[]): string => {
+const buildSystemInstruction = (
+  departments: string[],
+  hasAccountIntent: boolean
+): string => {
   const deptRule =
     departments.length > 0
       ? `5. Suggest 1 to 3 relevant departments ONLY from this exact list currently available on SafeCare: ${departments.join(", ")}.`
@@ -64,6 +88,10 @@ const buildSystemInstruction = (departments: string[]): string => {
       ? `string[] (1 to 3 items from: ${departments.join(", ")})`
       : `string[] (1 to 3 relevant medical specialties)`;
 
+  const accountRule = hasAccountIntent
+    ? `7. DB-GROUNDED ACCOUNT RULE: The user is asking about appointments, payments, or earnings. Answer accurately in the user's language (Bangla or English) using ONLY the facts in [VERIFIED_ACCOUNT_CONTEXT]. Put a clear direct answer in "summary". Never invent, guess, or reveal any other account data. If the user asks about another user's appointment, payment, or account, refuse clearly and state you cannot access other accounts. If no matching records exist in [VERIFIED_ACCOUNT_CONTEXT], state honestly that there are none. If the message has no medical symptoms, return empty arrays [] for possibleAreas, selfCare, warningSigns, and suggestedSpecialties.`
+    : `7. ACCOUNT DATA PRIVACY RULE: Never invent, guess, or reveal any other account data. If the user asks about appointments, payments, or another user's account and no [VERIFIED_ACCOUNT_CONTEXT] is provided, state clearly that you cannot see that information.`;
+
   return `You are the SafeCare Health Information Assistant for a telehealth specialist booking platform.
 
 HARD SAFETY RULES (NEVER VIOLATE):
@@ -73,15 +101,16 @@ HARD SAFETY RULES (NEVER VIOLATE):
 4. EMERGENCY RULE: If the user mentions ANY emergency signs (such as chest pain, difficulty breathing, shortness of breath, heavy bleeding, loss of consciousness, fainting, or severe head injury), you MUST set isEmergency to true, put an urgent-care warning in urgentWarning instructing them to seek immediate emergency medical care or call 999 right away, and start summary with an urgent-care warning.
 ${deptRule}
 6. Return ONLY valid JSON matching the requested schema. Keep every item concise, clear, and empathetic.
+${accountRule}
 
 Required JSON shape:
 {
   "isEmergency": boolean,
   "urgentWarning": string (non-empty urgent warning if isEmergency is true, otherwise empty string),
-  "summary": string (one concise line restating what the patient described; if emergency, start with an urgent-care warning),
-  "possibleAreas": string[] (2 to 4 general non-diagnostic areas the symptoms may relate to),
-  "selfCare": string[] (3 to 5 simple, safe, non-medication self-care steps),
-  "warningSigns": string[] (3 to 5 red-flag symptoms that mean seek urgent medical care),
+  "summary": string (one concise line answering the user's question or restating what the patient described; if emergency, start with an urgent-care warning),
+  "possibleAreas": string[] (2 to 4 general non-diagnostic areas for symptom questions, or [] for pure account/booking questions),
+  "selfCare": string[] (3 to 5 simple, safe, non-medication self-care steps for symptom questions, or [] for pure account/booking questions),
+  "warningSigns": string[] (3 to 5 red-flag symptoms for symptom questions, or [] for pure account/booking questions),
   "suggestedSpecialties": ${deptSchemaNote}
 }`;
 };
@@ -186,16 +215,19 @@ const normalizeSpecialties = (
 
 export const generateHealthGuidance = async (
   message: string,
-  history: ChatHistoryItem[] = []
+  history: ChatHistoryItem[] = [],
+  accountContext?: RoleScopedAccountContext
 ): Promise<StructuredHealthReply> => {
-  const apiKey = env.geminiApiKey || process.env.GEMINI_API_KEY || "";
-  if (!apiKey) {
-    throw new Error("GEMINI_API_KEY is not configured on the server.");
-  }
+  // Lazily resolve API key only when a chat request arrives (never at import time)
+  const apiKey = getGeminiApiKeyLazy();
 
+  const hasAccountIntent = Boolean(accountContext?.hasIntent);
   const emergencyDetected = hasEmergencySignal(message);
   const activeDepartments = await getActiveDepartmentsFromDb();
-  const systemInstruction = buildSystemInstruction(activeDepartments);
+  const systemInstruction = buildSystemInstruction(
+    activeDepartments,
+    hasAccountIntent
+  );
 
   const contents: Array<{
     role: "user" | "model";
@@ -210,9 +242,14 @@ export const generateHealthGuidance = async (
     });
   }
 
+  const userPromptText =
+    hasAccountIntent && accountContext?.contextText
+      ? `${message.trim()}\n\n[VERIFIED_ACCOUNT_CONTEXT]\n${accountContext.contextText}\n[/VERIFIED_ACCOUNT_CONTEXT]`
+      : message.trim();
+
   contents.push({
     role: "user",
-    parts: [{ text: message.trim() }],
+    parts: [{ text: userPromptText }],
   });
 
   const candidateModels = Array.from(
@@ -323,44 +360,62 @@ export const generateHealthGuidance = async (
     summary = `URGENT: Please seek immediate emergency medical care (call 999). ${summary}`;
   }
 
-  const possibleAreas = normalizeStringArray(
-    parsed.possibleAreas,
-    [
-      "May relate to a general medical concern that should be evaluated by a physician",
-      "Could be associated with fatigue, hydration, or seasonal factors",
-    ],
-    4
-  );
+  const possibleAreas = hasAccountIntent
+    ? normalizeStringArray(parsed.possibleAreas, [], 4)
+    : normalizeStringArray(
+        parsed.possibleAreas,
+        [
+          "May relate to a general medical concern that should be evaluated by a physician",
+          "Could be associated with fatigue, hydration, or seasonal factors",
+        ],
+        4
+      );
 
-  const selfCare = normalizeStringArray(
-    parsed.selfCare,
-    [
-      "Rest and avoid strenuous activity until you feel evaluated",
-      "Stay hydrated with water or oral rehydration fluids",
-      "Track when your symptoms started and whether they change",
-    ],
-    5
-  );
+  const selfCare = hasAccountIntent
+    ? normalizeStringArray(parsed.selfCare, [], 5)
+    : normalizeStringArray(
+        parsed.selfCare,
+        [
+          "Rest and avoid strenuous activity until you feel evaluated",
+          "Stay hydrated with water or oral rehydration fluids",
+          "Track when your symptoms started and whether they change",
+        ],
+        5
+      );
 
-  const warningSigns = normalizeStringArray(
-    parsed.warningSigns,
-    [
-      "Symptoms that suddenly worsen or become severe",
-      "Difficulty breathing, chest discomfort, or dizziness",
-      "High persistent fever or confusion",
-    ],
-    5
-  );
+  const warningSigns = hasAccountIntent
+    ? normalizeStringArray(parsed.warningSigns, [], 5)
+    : normalizeStringArray(
+        parsed.warningSigns,
+        [
+          "Symptoms that suddenly worsen or become severe",
+          "Difficulty breathing, chest discomfort, or dizziness",
+          "High persistent fever or confusion",
+        ],
+        5
+      );
 
-  const suggestedSpecialties = normalizeSpecialties(
-    parsed.suggestedSpecialties,
-    activeDepartments
+  const suggestedSpecialties =
+    hasAccountIntent && possibleAreas.length === 0
+      ? []
+      : normalizeSpecialties(parsed.suggestedSpecialties, activeDepartments);
+
+  const isCrossAccountOnly = Boolean(
+    accountContext?.intents.includes("cross-account")
   );
+  const accountDetails =
+    hasAccountIntent &&
+    !isCrossAccountOnly &&
+    accountContext &&
+    accountContext.accountDetails.length > 0
+      ? accountContext.accountDetails
+      : undefined;
 
   return {
     isEmergency,
     ...(urgentWarning ? { urgentWarning } : {}),
     summary,
+    ...(accountDetails ? { accountDetails } : {}),
     possibleAreas,
     selfCare,
     warningSigns,
