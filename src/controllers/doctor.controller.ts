@@ -313,10 +313,34 @@ export const getDoctorPublicSlots = async (
     const allUpcomingSlots = await Slot.find({
       doctor: doctor._id,
       date: { $gte: todayUtc },
-    }).sort({ date: 1 });
+    });
 
+    const upcomingSlotIds = allUpcomingSlots.map((s) => s._id);
+    const confirmedAppointments =
+      upcomingSlotIds.length > 0
+        ? await Appointment.find({
+            doctor: doctor._id,
+            slot: { $in: upcomingSlotIds },
+            status: "Confirmed",
+          }).select("slot")
+        : [];
+
+    const confirmedSlotIds = new Set(
+      confirmedAppointments
+        .map((a) => (a.slot ? String(a.slot) : ""))
+        .filter(Boolean)
+    );
+
+    // Only include dates that have at least one unbooked slot
     const availableDates = Array.from(
-      new Set(allUpcomingSlots.map((slot) => slot.date.toISOString().slice(0, 10)))
+      new Set(
+        allUpcomingSlots
+          .filter(
+            (slot) =>
+              !slot.isBooked && !confirmedSlotIds.has(String(slot._id))
+          )
+          .map((slot) => slot.date.toISOString().slice(0, 10))
+      )
     ).sort();
 
     let targetSlots = allUpcomingSlots;
@@ -332,7 +356,22 @@ export const getDoctorPublicSlots = async (
       targetSlots = await Slot.find({
         doctor: doctor._id,
         date: { $gte: start, $lt: end },
-      }).sort({ date: 1 });
+      });
+
+      const targetExtraIds = targetSlots
+        .map((s) => s._id)
+        .filter((sid) => !upcomingSlotIds.some((u) => String(u) === String(sid)));
+
+      if (targetExtraIds.length > 0) {
+        const extraConfirmed = await Appointment.find({
+          doctor: doctor._id,
+          slot: { $in: targetExtraIds },
+          status: "Confirmed",
+        }).select("slot");
+        for (const appt of extraConfirmed) {
+          if (appt.slot) confirmedSlotIds.add(String(appt.slot));
+        }
+      }
     }
 
     targetSlots.sort((a, b) => {
@@ -343,22 +382,6 @@ export const getDoctorPublicSlots = async (
         (parseTimeToMinutes(b.startTime) ?? 0)
       );
     });
-
-    const slotIds = targetSlots.map((s) => s._id);
-    const confirmedAppointments =
-      slotIds.length > 0
-        ? await Appointment.find({
-            doctor: doctor._id,
-            slot: { $in: slotIds },
-            status: "Confirmed",
-          }).select("slot")
-        : [];
-
-    const confirmedSlotIds = new Set(
-      confirmedAppointments
-        .map((a) => (a.slot ? String(a.slot) : ""))
-        .filter(Boolean)
-    );
 
     res.status(200).json({
       status: "ok",

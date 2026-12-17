@@ -150,7 +150,7 @@ export const getMySlots = async (
   }
 
   try {
-    const slots = await Slot.find({ doctor: req.user._id }).sort({ date: 1 });
+    const slots = await Slot.find({ doctor: req.user._id });
 
     slots.sort((a, b) => {
       const dateDiff = a.date.getTime() - b.date.getTime();
