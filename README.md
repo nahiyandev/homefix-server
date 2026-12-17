@@ -24,7 +24,7 @@ src/
 ├── config/         # Environment configuration and database connection
 ├── controllers/    # Route handler logic (health, auth, doctors, users, upload)
 ├── middleware/     # JWT authentication and role-based access middleware
-├── models/         # Mongoose schemas and models (User + doctor profile fields)
+├── models/         # Mongoose schemas and models (User, Appointment, Transaction)
 ├── routes/         # API route definitions
 ├── scripts/        # Database seed scripts (test accounts + sample verified doctors)
 ├── types/          # Express TypeScript type extensions
@@ -119,6 +119,20 @@ Avatar uploads (`POST /api/upload/avatar`) accept multipart form data under the 
 | ------ | -------------------- | ------------- | --------------------------------------------------------------------------------------------------------- |
 | `PUT`  | `/api/users/profile` | Authenticated | Update name, bio, phone, and profileImage URL (operators can also update department, clinic, fee, location, licenseNumber) |
 | `POST` | `/api/upload/avatar` | Authenticated | Upload an avatar image (max 2 MB, image files only) to ImgBB and return the hosted URL                    |
+
+### Patient Appointments & Payments
+
+| Method  | Endpoint                        | Access             | Description                                                                                                                      |
+| ------- | ------------------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`   | `/api/appointments/mine`        | Patient (`patient`) | List the logged-in patient's own appointments (newest first) with public doctor details; supports `?status=upcoming|completed|cancelled` |
+| `PATCH` | `/api/appointments/:id/cancel`  | Patient (`patient`) | Cancel the patient's own `Pending` or `Confirmed` appointment (returns `403` for another user's appointment, `400` if already `Completed` or `Cancelled`) |
+| `GET`   | `/api/payments/mine`            | Patient (`patient`) | List the logged-in patient's own payment transactions (newest first) with amount, method, transaction ID, status, and date       |
+
+## Data Models
+
+- **User:** Supports `patient`, `operator`, and `admin` roles with bcrypt-hashed passwords, profile info (`phone`, `bio`, `profileImage`), and operator specialist fields (`department`, `clinic`, `consultationFee`, `location`, `licenseNumber`, `isVerified`, `rating`, `totalReviews`).
+- **Appointment:** References `patient` and `doctor` (`User`), scheduled `date`, `slotTime`, `status` (`Pending`, `Confirmed`, `Completed`, `Cancelled`), `paymentStatus` (`Paid`, `Unpaid`), optional `transactionId`, and `consultationFee` (Taka).
+- **Transaction:** References `patient` (`User`) and optional `appointment` (`Appointment`), storing `amount` (Taka), `method`, unique `transactionId`, `status` (`Paid`, `Unpaid`, `Failed`), and `createdAt`.
 
 ## Test Credentials
 
