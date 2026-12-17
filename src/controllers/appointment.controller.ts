@@ -2,7 +2,13 @@ import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import { Appointment } from "../models/appointment.model";
 import { Prescription, type IPrescription } from "../models/prescription.model";
-import { getUtcDayRange, normalizeDateToUtcMidnight } from "../utils/time";
+import { Slot } from "../models/slot.model";
+import { User } from "../models/user.model";
+import {
+  getTodayUtcMidnight,
+  getUtcDayRange,
+  normalizeDateToUtcMidnight,
+} from "../utils/time";
 
 const DOCTOR_PUBLIC_SELECT =
   "name department clinic consultationFee location profileImage isVerified";
@@ -45,8 +51,10 @@ const formatAppointment = (doc: {
   _id: mongoose.Types.ObjectId;
   patient: mongoose.Types.ObjectId;
   doctor: PopulatedDoctor | mongoose.Types.ObjectId | null;
+  slot?: mongoose.Types.ObjectId;
   date: Date;
   slotTime: string;
+  reason?: string;
   status: string;
   paymentStatus: string;
   transactionId?: string;
@@ -75,8 +83,10 @@ const formatAppointment = (doc: {
     id: String(doc._id),
     patient: String(doc.patient),
     doctor: populatedDoctor,
+    ...(doc.slot ? { slot: String(doc.slot) } : {}),
     date: doc.date,
     slotTime: doc.slotTime,
+    ...(doc.reason ? { reason: doc.reason } : {}),
     status: doc.status,
     paymentStatus: doc.paymentStatus,
     ...(doc.transactionId ? { transactionId: doc.transactionId } : {}),
@@ -234,6 +244,14 @@ export const cancelMyAppointment = async (
 
     appointment.status = "Cancelled";
     await appointment.save();
+
+    if (appointment.slot) {
+      await Slot.updateOne(
+        { _id: appointment.slot },
+        { $set: { isBooked: false } }
+      );
+    }
+
     await appointment.populate("doctor", DOCTOR_PUBLIC_SELECT);
 
     res.status(200).json({
@@ -518,6 +536,297 @@ export const createAppointmentPrescription = async (
     res.status(500).json({
       status: "error",
       message: "Failed to save prescription.",
+    });
+  }
+};
+
+export const createAppointment = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  if (!req.user) {
+    res.status(401).json({
+      status: "error",
+      message: "Authentication required.",
+    });
+    return;
+  }
+
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const doctorId =
+    typeof body.doctorId === "string" ? body.doctorId.trim() : "";
+  const slotId = typeof body.slotId === "string" ? body.slotId.trim() : "";
+  const slotTimeRaw =
+    typeof body.slotTime === "string" ? body.slotTime.trim() : "";
+  const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+  const dateInput = normalizeDateToUtcMidnight(body.date);
+
+  if (!doctorId || !mongoose.Types.ObjectId.isValid(doctorId)) {
+    res.status(400).json({
+      status: "error",
+      message: "Please provide a valid specialist ID.",
+    });
+    return;
+  }
+
+  if (!slotId && !slotTimeRaw) {
+    res.status(400).json({
+      status: "error",
+      message: "Please select a consultation slot.",
+    });
+    return;
+  }
+
+  try {
+    // 1. Verify doctor exists, is verified, and is not suspended
+    const doctor = await User.findOne({
+      _id: doctorId,
+      role: "operator",
+      isVerified: true,
+      isSuspended: { $ne: true },
+    });
+
+    if (!doctor) {
+      res.status(400).json({
+        status: "error",
+        message: "Selected specialist is not available for booking.",
+      });
+      return;
+    }
+
+    // 2. Locate the slot belonging to that doctor
+    let targetSlotId: mongoose.Types.ObjectId | null = null;
+
+    if (slotId) {
+      if (!mongoose.Types.ObjectId.isValid(slotId)) {
+        res.status(404).json({
+          status: "error",
+          message: "Selected slot was not found.",
+        });
+        return;
+      }
+
+      const existingSlot = await Slot.findOne({
+        _id: slotId,
+        doctor: doctor._id,
+      });
+
+      if (!existingSlot) {
+        res.status(404).json({
+          status: "error",
+          message: "Selected slot does not belong to this specialist.",
+        });
+        return;
+      }
+
+      if (
+        dateInput &&
+        existingSlot.date.toISOString().slice(0, 10) !==
+          dateInput.toISOString().slice(0, 10)
+      ) {
+        res.status(400).json({
+          status: "error",
+          message: "Selected slot does not match the chosen date.",
+        });
+        return;
+      }
+
+      const todayUtc = getTodayUtcMidnight();
+      if (existingSlot.date.getTime() < todayUtc.getTime()) {
+        res.status(400).json({
+          status: "error",
+          message: "Cannot book a slot in the past.",
+        });
+        return;
+      }
+
+      targetSlotId = existingSlot._id as mongoose.Types.ObjectId;
+    } else {
+      if (!dateInput) {
+        res.status(400).json({
+          status: "error",
+          message: "Please provide a valid date for the selected slot time.",
+        });
+        return;
+      }
+
+      const { start, end } = getUtcDayRange(dateInput);
+      const existingSlot = await Slot.findOne({
+        doctor: doctor._id,
+        date: { $gte: start, $lt: end },
+        startTime: slotTimeRaw,
+      });
+
+      if (!existingSlot) {
+        res.status(404).json({
+          status: "error",
+          message: "No matching slot found for this specialist on that date.",
+        });
+        return;
+      }
+
+      targetSlotId = existingSlot._id as mongoose.Types.ObjectId;
+    }
+
+    // 3. Atomic slot reservation — prevents race conditions when two patients click simultaneously
+    const reservedSlot = await Slot.findOneAndUpdate(
+      {
+        _id: targetSlotId,
+        doctor: doctor._id,
+        isBooked: false,
+      },
+      {
+        $set: { isBooked: true },
+      },
+      { new: true }
+    );
+
+    if (!reservedSlot) {
+      res.status(409).json({
+        status: "error",
+        message: "This slot is already booked, please choose another",
+      });
+      return;
+    }
+
+    // 4. Also verify no Confirmed appointment already occupies this doctor + date + slot
+    const existingConfirmed = await Appointment.exists({
+      doctor: doctor._id,
+      date: reservedSlot.date,
+      slot: reservedSlot._id,
+      status: "Confirmed",
+    });
+
+    if (existingConfirmed) {
+      res.status(409).json({
+        status: "error",
+        message: "This slot is already booked, please choose another",
+      });
+      return;
+    }
+
+    const consultationFee =
+      typeof reservedSlot.fee === "number" && reservedSlot.fee > 0
+        ? reservedSlot.fee
+        : (doctor.consultationFee ?? 0);
+
+    try {
+      const appointment = await Appointment.create({
+        patient: req.user._id,
+        doctor: doctor._id,
+        slot: reservedSlot._id,
+        date: reservedSlot.date,
+        slotTime: reservedSlot.startTime,
+        ...(reason ? { reason } : {}),
+        status: "Pending",
+        paymentStatus: "Unpaid",
+        consultationFee,
+      });
+
+      await appointment.populate("doctor", DOCTOR_PUBLIC_SELECT);
+
+      res.status(201).json({
+        status: "ok",
+        appointment: formatAppointment(
+          appointment as unknown as Parameters<typeof formatAppointment>[0]
+        ),
+        consultationFee,
+      });
+    } catch (createError) {
+      // Roll back slot reservation if appointment creation fails
+      await Slot.updateOne(
+        { _id: reservedSlot._id },
+        { $set: { isBooked: false } }
+      );
+
+      if (
+        typeof createError === "object" &&
+        createError !== null &&
+        "code" in createError &&
+        (createError as { code?: number }).code === 11000
+      ) {
+        res.status(409).json({
+          status: "error",
+          message: "This slot is already booked, please choose another",
+        });
+        return;
+      }
+
+      throw createError;
+    }
+  } catch {
+    res.status(500).json({
+      status: "error",
+      message: "Failed to create appointment.",
+    });
+  }
+};
+
+export const getAppointmentById = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  if (!req.user) {
+    res.status(401).json({
+      status: "error",
+      message: "Authentication required.",
+    });
+    return;
+  }
+
+  const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    res.status(404).json({
+      status: "error",
+      message: "Appointment not found.",
+    });
+    return;
+  }
+
+  try {
+    const appointment = await Appointment.findById(id).populate(
+      "doctor",
+      DOCTOR_PUBLIC_SELECT
+    );
+
+    if (!appointment) {
+      res.status(404).json({
+        status: "error",
+        message: "Appointment not found.",
+      });
+      return;
+    }
+
+    const userId = String(req.user._id);
+    const isOwner =
+      String(appointment.patient) === userId ||
+      String(
+        appointment.doctor &&
+          typeof appointment.doctor === "object" &&
+          "_id" in appointment.doctor
+          ? appointment.doctor._id
+          : appointment.doctor
+      ) === userId ||
+      req.user.role === "admin";
+
+    if (!isOwner) {
+      res.status(403).json({
+        status: "error",
+        message: "Forbidden. You do not have access to this appointment.",
+      });
+      return;
+    }
+
+    res.status(200).json({
+      status: "ok",
+      appointment: formatAppointment(
+        appointment as unknown as Parameters<typeof formatAppointment>[0]
+      ),
+    });
+  } catch {
+    res.status(500).json({
+      status: "error",
+      message: "Failed to load appointment details.",
     });
   }
 };

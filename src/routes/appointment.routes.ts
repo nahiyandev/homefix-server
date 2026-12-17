@@ -1,7 +1,9 @@
 import { Router } from "express";
 import {
   cancelMyAppointment,
+  createAppointment,
   createAppointmentPrescription,
+  getAppointmentById,
   getDoctorAppointments,
   getMyAppointments,
   updateAppointmentStatus,
@@ -9,6 +11,13 @@ import {
 import { authenticate, requireRole } from "../middleware/auth.middleware";
 
 const appointmentRouter = Router();
+
+appointmentRouter.post(
+  "/",
+  authenticate,
+  requireRole("patient"),
+  createAppointment
+);
 
 appointmentRouter.get(
   "/mine",
@@ -23,6 +32,8 @@ appointmentRouter.get(
   requireRole("operator"),
   getDoctorAppointments
 );
+
+appointmentRouter.get("/:id", authenticate, getAppointmentById);
 
 appointmentRouter.patch(
   "/:id/cancel",
