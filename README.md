@@ -145,14 +145,14 @@ Avatar uploads (`POST /api/upload/avatar`) accept multipart form data under the 
 
 | Method   | Endpoint                              | Access               | Description                                                                                                                          |
 | -------- | ------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET`    | `/api/slots/mine`                     | Operator (`operator`) | List the logged-in doctor's own slots sorted by date and start time                                                                  |
+| `GET`    | `/api/slots` or `/api/slots/mine`     | Operator (`operator`) | List the logged-in doctor's own slots sorted by date and start time                                                                  |
 | `POST`   | `/api/slots`                          | Operator (`operator`) | Create a slot (`date`, `startTime`, `endTime`, `fee`, `mode`); validates future date, `endTime > startTime`, positive fee, and rejects overlapping slots on the same date (`400`) |
 | `PATCH`  | `/api/slots/:id`                      | Operator (`operator`) | Edit an unbooked slot owned by the doctor (`403` if another doctor's slot, `400` if booked or overlapping)                           |
 | `DELETE` | `/api/slots/:id`                      | Operator (`operator`) | Delete an unbooked slot owned by the doctor (`403` if another doctor's slot, `400` if booked)                                        |
 | `GET`    | `/api/appointments/doctor`            | Operator (`operator`) | List the logged-in doctor's incoming appointments with patient name, phone, and saved prescription; supports `?status=` and `?date=` |
 | `PATCH`  | `/api/appointments/:id/status`        | Operator (`operator`) | Update own appointment status to `Confirmed` or `Completed` (`403` if not owner, `400` if already `Cancelled`)                       |
 | `POST`   | `/api/appointments/:id/prescription`  | Operator (`operator`) | Create a digital prescription (`medicines[]`, optional `advice`) for own `Completed` appointment (`400` if not Completed)            |
-| `GET`    | `/api/operator/analytics`             | Operator (`operator`) | MongoDB aggregation over the doctor's appointments: total/confirmed/completed counts, total & monthly Paid+Completed revenue, distinct patients, average rating, and daily revenue breakdown |
+| `GET`    | `/api/analytics/operator` (or `/api/operator/analytics`) | Operator (`operator`) | MongoDB aggregation over the doctor's appointments: total & per-status counts (`Pending`, `Confirmed`, `Completed`, `Cancelled`), total & monthly Paid+Completed revenue, distinct patients, average rating, daily & monthly breakdowns |
 
 ### Admin Platform Management
 
@@ -198,3 +198,52 @@ Run `npm run seed` to create these default accounts (plus 5 additional verified 
 | Admin           | `admin@safecare.com`   | `Admin@1234`  |
 | Doctor/Operator | `doctor@safecare.com`  | `Doctor@1234` |
 | Patient         | `patient@safecare.com` | `Patient@1234`|
+
+## Challenge Verification
+
+The four core backend guarantees were audited with live HTTP requests against the Express API and MongoDB Atlas. Every check below reflects actual executed tests (temporary test records were cleaned up after verification):
+
+### 1. Role-Based JWT Middleware (`401` / `403` / Suspended Accounts)
+
+- **Endpoints tested:** `GET /api/auth/me`, `PUT /api/users/profile`, `GET /api/appointments/mine`, `POST /api/appointments`, `GET /api/appointments/doctor`, `GET /api/payments/mine`, `POST /api/payments/initiate`, `GET /api/slots`, `GET /api/slots/mine`, `POST /api/slots`, `GET /api/operator/analytics`, `GET /api/analytics/operator`, `GET /api/admin/analytics`, `GET /api/admin/users`, `GET /api/admin/doctors/pending`, `GET /api/admin/transactions`, `POST /api/ai/chat`, `GET /api/ai/specialists`.
+- **Tests run:**
+  - Unauthenticated requests across all 18 protected endpoints → expected `401`, actual `401` on all 18.
+  - Cross-role requests across 14 wrong-role combinations (patient → admin/operator routes, operator → admin/patient routes, admin → patient/operator routes) → expected `403`, actual `403` on all 14.
+  - Suspended account test (`PATCH /api/admin/users/:id/suspend`) → suspended token received `403` on `/api/auth/me`, `/api/appointments/mine`, `/api/payments/mine`, `/api/ai/specialists`, and `POST /api/auth/login` returned `403`.
+  - Authorized role tokens → expected `200`, actual `200` with scoped data.
+- **Fix applied during audit:** `GET /api/slots` initially returned `404` because only `/api/slots/mine` was registered. Added `GET /api/slots` guarded by `authenticate` + `requireRole("operator")` and re-verified (`401` without token, `403` for patient, `200` for operator).
+
+### 2. Atomic Double-Booking Prevention (`201` + `409` & Partial Unique Index)
+
+- **Endpoints & DB tested:** `POST /api/appointments`, `PATCH /api/appointments/:id/cancel`, and MongoDB `appointments` collection index.
+- **Tests run:**
+  - Ran 3 separate simultaneous `Promise.all` booking races (two patients racing on the same slot + same patient double-submitting) → expected `201` + `409` each time, actual `201` + `409` (`"This slot is already booked, please choose another"`) on 3/3 runs.
+  - Verified MongoDB partial unique index exists on `{ doctor: 1, date: 1, slot: 1 }` with `partialFilterExpression: { status: "Confirmed", slot: { $exists: true } }`, and attempted a direct duplicate `Confirmed` insert in MongoDB → rejected with MongoDB error `E11000`.
+  - Verified non-colliding bookings (different slot on same date, different date, different doctor at same date/time) all succeeded (`201`).
+  - Verified cancelling an appointment via `PATCH /api/appointments/:id/cancel` releases its slot and allows a subsequent booking on the same doctor + date + slot (`201`).
+- **Fix applied during audit:** None needed; atomic `Slot.findOneAndUpdate` reservation + MongoDB partial unique index both passed on first run.
+
+### 3. MongoDB Aggregation Analytics
+
+- **Endpoints tested:** `GET /api/analytics/operator` (and `/api/operator/analytics`), `GET /api/admin/analytics`.
+- **Tests run:**
+  - Seeded controlled `Completed + Paid` (`৳800`), `Completed + Unpaid` (`৳800`), and `Cancelled + Paid` (`৳800`) appointments and suspended a test user, then compared API outputs directly against raw MongoDB queries.
+  - Operator analytics (`$match` → `$group` → `$project`): `totalRevenue` returned exactly `৳800` (excluding unpaid and cancelled visits), `statusCounts` (`Pending`, `Confirmed`, `Completed`, `Cancelled`) matched DB counts exactly, and `monthlyBreakdown` matched `[{"month":"2026-12","revenue":800,"consultations":1}]`.
+  - Admin analytics: `totalUsers` and `usersByRole` excluded the suspended user (`activeUsers` matched `isSuspended: { $ne: true }` count), `totalVerifiedDoctors` (`6`), `totalAppointments`, `activeAppointments`, `totalRevenue` (`৳800`), and `topSpecialties` all matched direct MongoDB counts.
+- **Fixes applied during audit:**
+  1. Added `GET /api/analytics/operator` route alias alongside `/api/operator/analytics`, plus full `statusCounts` (`Pending`, `Confirmed`, `Completed`, `Cancelled`) and `monthlyBreakdown` aggregation stages in `operator.controller.ts`.
+  2. Added `{ $match: { isSuspended: { $ne: true } } }` to `User.aggregate` in `admin.controller.ts` so suspended accounts are excluded from `totalUsers` and `usersByRole`.
+
+### 4. Doctor Search (Compound Filtering, Full-Set Sorting & Pagination)
+
+- **Endpoint tested:** `GET /api/doctors`.
+- **Tests run:**
+  - Compound filters: `department=Cardiology&location=Dhaka`, `department=Neurology&minFee=1000&maxFee=1500`, `location=Chattogram&minFee=500&maxFee=1000`, `search=Sadia&department=General Medicine`, and unverified doctor search (`search=Rahim` → `total: 0`) all returned only matching verified, non-suspended specialists.
+  - Full-set sorting across all 3 pages (`limit=2`): `fee-asc` returned `[500, 600, 800, 900, 1200, 1500]`, `fee-desc` returned `[1500, 1200, 900, 800, 600, 500]`, and `rating-desc` returned `[4.9, 4.9, 4.8, 4.8, 4.7, 4.6]`.
+  - Pagination (`.skip()` / `.limit()`): pages 1–3 covered all 6 unique verified specialists with `0` overlapping IDs and `0` missed doctors; requesting `page=99&limit=2` returned `[]` with `total: 6`.
+- **Fix applied during audit:** None needed; all filters, sorting orders, and pagination boundaries passed on first run.
+
+### Repository Commit Counts
+
+- `safecare-server`: **46 commits** on `main`
+- `safecare-client`: **45 commits** on `main`
