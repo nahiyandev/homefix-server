@@ -9,6 +9,7 @@ import { authenticate, requireRole } from "../middleware/auth.middleware";
 
 const slotRouter = Router();
 
+slotRouter.get("/", authenticate, requireRole("operator"), getMySlots);
 slotRouter.get("/mine", authenticate, requireRole("operator"), getMySlots);
 slotRouter.post("/", authenticate, requireRole("operator"), createSlot);
 slotRouter.patch("/:id", authenticate, requireRole("operator"), updateSlot);
