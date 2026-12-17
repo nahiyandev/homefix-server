@@ -2,10 +2,12 @@
 
 SafeCare Server is the backend API for SafeCare, a telehealth and specialist care booking platform connecting patients, doctors, and administrators. It provides a modular Express.js and TypeScript architecture backed by MongoDB Atlas, featuring JWT authentication, Google OAuth verification, role-based access control, specialist search APIs, profile management, and ImgBB avatar uploads.
 
-## Live URL
+## Live Links & Repositories
 
-- **Production API:** `TBD (Deployment pending)`
-- **Production Client:** `TBD (Deployment pending)`
+- **Live Client:** https://safecare-health.vercel.app
+- **Live API (Render):** `https://safecare-server.onrender.com` *(update if your Render service URL differs)*
+- **Server Repository:** https://github.com/nahiyandev/safecare-server
+- **Client Repository:** https://github.com/nahiyandev/safecare-client
 
 ## Tech Stack
 
@@ -86,6 +88,19 @@ Avatar uploads (`POST /api/upload/avatar`) accept multipart form data under the 
    ```bash
    npm run build
    ```
+
+## Production Deployment (Render)
+
+This repository includes a `render.yaml` blueprint for Render Node.js Web Services (`npm install && npm run build` / `npm start`, health check `/api/health`). Configure the following environment variables in Render (never commit real secrets):
+
+- `NODE_ENV=production`
+- `CLIENT_URL=https://safecare-health.vercel.app`
+- `MONGODB_URI` — MongoDB Atlas connection string (database `safecare`)
+- `JWT_SECRET` — freshly generated 32-byte hex secret (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`)
+- `SSLCOMMERZ_STORE_ID` & `SSLCOMMERZ_STORE_PASSWORD` — SSLCommerz **sandbox** credentials
+- `GEMINI_API_KEY` — Google Gemini API key
+- `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET` — Google OAuth credentials
+- `IMGBB_API_KEY` — ImgBB API key for avatar uploads
 
 ## API Endpoints
 
@@ -254,5 +269,5 @@ The four core backend guarantees were audited with live HTTP requests against th
 
 ### Repository Commit Counts
 
-- `safecare-server`: **46 commits** on `main`
-- `safecare-client`: **45 commits** on `main`
+- `safecare-server`: **51 commits** on `main` (target: 12+)
+- `safecare-client`: **50 commits** on `main` (target: 20+)
