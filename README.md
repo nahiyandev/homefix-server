@@ -1,6 +1,6 @@
 # SafeCare Server
 
-SafeCare Server is the backend API for SafeCare, a telehealth and specialist care booking platform connecting patients, doctors, and administrators. It provides a modular Express.js and TypeScript architecture backed by MongoDB Atlas, featuring JWT authentication, Google OAuth verification, and role-based access control.
+SafeCare Server is the backend API for SafeCare, a telehealth and specialist care booking platform connecting patients, doctors, and administrators. It provides a modular Express.js and TypeScript architecture backed by MongoDB Atlas, featuring JWT authentication, Google OAuth verification, role-based access control, specialist search APIs, profile management, and ImgBB avatar uploads.
 
 ## Live URL
 
@@ -14,6 +14,7 @@ SafeCare Server is the backend API for SafeCare, a telehealth and specialist car
 - **Language:** TypeScript (strict mode)
 - **Database:** MongoDB Atlas with Mongoose
 - **Authentication:** JSON Web Tokens (`jsonwebtoken`), `bcryptjs`, `google-auth-library`
+- **File Uploads:** `multer` + ImgBB Image Hosting API
 - **Middleware:** CORS, dotenv, JWT auth & role-based access control
 
 ## Project Structure
@@ -21,11 +22,11 @@ SafeCare Server is the backend API for SafeCare, a telehealth and specialist car
 ```text
 src/
 ├── config/         # Environment configuration and database connection
-├── controllers/    # Route handler logic (health, auth)
+├── controllers/    # Route handler logic (health, auth, doctors, users, upload)
 ├── middleware/     # JWT authentication and role-based access middleware
-├── models/         # Mongoose schemas and models (User)
+├── models/         # Mongoose schemas and models (User + doctor profile fields)
 ├── routes/         # API route definitions
-├── scripts/        # Database seed scripts
+├── scripts/        # Database seed scripts (test accounts + sample verified doctors)
 ├── types/          # Express TypeScript type extensions
 ├── utils/          # JWT signing/verification and input validation helpers
 ├── app.ts          # Express app setup and middleware wiring
@@ -37,6 +38,14 @@ src/
 - **JWT Authentication (`authenticate`):** Reads the `Authorization: Bearer <token>` header, verifies the 7-day JWT signed with `JWT_SECRET`, loads the corresponding user from MongoDB (excluding the password hash), and attaches it to `req.user`. Missing or invalid tokens return `401 Unauthorized`.
 - **Role-Based Access Control (`requireRole(...roles)`):** Runs after `authenticate` and restricts access to the specified roles (`patient`, `operator`, `admin`). Unauthorized roles receive `403 Forbidden`.
 - **Self-Registration Policy:** Public registration only allows `patient` and `operator` (Doctor/Clinic) roles; requests attempting to register as `admin` are rejected with `400 Bad Request`.
+
+## ImgBB Avatar Upload Setup
+
+Avatar uploads (`POST /api/upload/avatar`) accept multipart form data under the `avatar` field (JPEG, PNG, WebP, or GIF up to 2 MB) and upload the image to ImgBB:
+
+1. Create a free API key at [api.imgbb.com](https://api.imgbb.com/).
+2. Add `IMGBB_API_KEY=<your_key>` to your local `.env` file (never commit `.env`).
+3. Restart the server; uploaded images return `{ "status": "ok", "url": "https://..." }`.
 
 ## Getting Started
 
@@ -54,13 +63,13 @@ src/
    npm install
    ```
 
-2. Create a local `.env` file based on `.env.example` and configure `MONGODB_URI`, `JWT_SECRET`, and (optionally) `GOOGLE_CLIENT_ID`:
+2. Create a local `.env` file based on `.env.example` and configure `MONGODB_URI`, `JWT_SECRET`, `IMGBB_API_KEY`, and (optionally) `GOOGLE_CLIENT_ID`:
 
    ```bash
    cp .env.example .env
    ```
 
-3. Seed the default test accounts (creates accounts only if they do not already exist):
+3. Seed the default test accounts and sample verified doctors (idempotent — only creates missing records):
 
    ```bash
    npm run seed
@@ -96,9 +105,24 @@ src/
 | `POST` | `/api/auth/google`   | Public        | Verify Google ID token, find or create `patient` user, and return user + 7d JWT         |
 | `GET`  | `/api/auth/me`       | Authenticated | Return the currently authenticated user profile (requires `Authorization: Bearer`)      |
 
+### Doctors (Public Directory & Search)
+
+| Method | Endpoint                | Access | Description                                                                                                          |
+| ------ | ----------------------- | ------ | -------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/api/doctors`          | Public | Verified specialists with `department`, `minFee`, `maxFee`, `location`, `search`, `sort` (`fee-asc`, `fee-desc`, `rating-desc`), and server-side `page`/`limit` pagination + `total` count |
+| `GET`  | `/api/doctors/featured` | Public | Top-rated verified specialists (limit 6) and live platform metrics (`verifiedDoctors`, `departmentsCount`, `totalReviews`) |
+| `GET`  | `/api/doctors/:id`      | Public | Public profile of one verified specialist (excludes password and email)                                               |
+
+### Profile & Uploads
+
+| Method | Endpoint             | Access        | Description                                                                                               |
+| ------ | -------------------- | ------------- | --------------------------------------------------------------------------------------------------------- |
+| `PUT`  | `/api/users/profile` | Authenticated | Update name, bio, phone, and profileImage URL (operators can also update department, clinic, fee, location, licenseNumber) |
+| `POST` | `/api/upload/avatar` | Authenticated | Upload an avatar image (max 2 MB, image files only) to ImgBB and return the hosted URL                    |
+
 ## Test Credentials
 
-Run `npm run seed` to create these default accounts in MongoDB Atlas:
+Run `npm run seed` to create these default accounts (plus 5 additional verified specialist profiles):
 
 | Role            | Email                  | Password      |
 | --------------- | ---------------------- | ------------- |
