@@ -24,7 +24,7 @@ src/
 ├── config/         # Environment configuration and database connection
 ├── controllers/    # Route handler logic (health, auth, doctors, users, upload)
 ├── middleware/     # JWT authentication and role-based access middleware
-├── models/         # Mongoose schemas and models (User, Appointment, Transaction)
+├── models/         # Mongoose schemas and models (User, Appointment, Transaction, Slot, Prescription)
 ├── routes/         # API route definitions
 ├── scripts/        # Database seed scripts (test accounts + sample verified doctors)
 ├── types/          # Express TypeScript type extensions
@@ -128,11 +128,26 @@ Avatar uploads (`POST /api/upload/avatar`) accept multipart form data under the 
 | `PATCH` | `/api/appointments/:id/cancel`  | Patient (`patient`) | Cancel the patient's own `Pending` or `Confirmed` appointment (returns `403` for another user's appointment, `400` if already `Completed` or `Cancelled`) |
 | `GET`   | `/api/payments/mine`            | Patient (`patient`) | List the logged-in patient's own payment transactions (newest first) with amount, method, transaction ID, status, and date       |
 
+### Operator (Doctor) Slots, Appointments, Prescriptions & Analytics
+
+| Method   | Endpoint                              | Access               | Description                                                                                                                          |
+| -------- | ------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET`    | `/api/slots/mine`                     | Operator (`operator`) | List the logged-in doctor's own slots sorted by date and start time                                                                  |
+| `POST`   | `/api/slots`                          | Operator (`operator`) | Create a slot (`date`, `startTime`, `endTime`, `fee`, `mode`); validates future date, `endTime > startTime`, positive fee, and rejects overlapping slots on the same date (`400`) |
+| `PATCH`  | `/api/slots/:id`                      | Operator (`operator`) | Edit an unbooked slot owned by the doctor (`403` if another doctor's slot, `400` if booked or overlapping)                           |
+| `DELETE` | `/api/slots/:id`                      | Operator (`operator`) | Delete an unbooked slot owned by the doctor (`403` if another doctor's slot, `400` if booked)                                        |
+| `GET`    | `/api/appointments/doctor`            | Operator (`operator`) | List the logged-in doctor's incoming appointments with patient name, phone, and saved prescription; supports `?status=` and `?date=` |
+| `PATCH`  | `/api/appointments/:id/status`        | Operator (`operator`) | Update own appointment status to `Confirmed` or `Completed` (`403` if not owner, `400` if already `Cancelled`)                       |
+| `POST`   | `/api/appointments/:id/prescription`  | Operator (`operator`) | Create a digital prescription (`medicines[]`, optional `advice`) for own `Completed` appointment (`400` if not Completed)            |
+| `GET`    | `/api/operator/analytics`             | Operator (`operator`) | MongoDB aggregation over the doctor's appointments: total/confirmed/completed counts, total & monthly Paid+Completed revenue, distinct patients, average rating, and daily revenue breakdown |
+
 ## Data Models
 
 - **User:** Supports `patient`, `operator`, and `admin` roles with bcrypt-hashed passwords, profile info (`phone`, `bio`, `profileImage`), and operator specialist fields (`department`, `clinic`, `consultationFee`, `location`, `licenseNumber`, `isVerified`, `rating`, `totalReviews`).
-- **Appointment:** References `patient` and `doctor` (`User`), scheduled `date`, `slotTime`, `status` (`Pending`, `Confirmed`, `Completed`, `Cancelled`), `paymentStatus` (`Paid`, `Unpaid`), optional `transactionId`, and `consultationFee` (Taka).
+- **Appointment:** References `patient`, `doctor` (`User`), and optional `slot` (`Slot`), scheduled `date`, `slotTime`, `status` (`Pending`, `Confirmed`, `Completed`, `Cancelled`), `paymentStatus` (`Paid`, `Unpaid`), optional `transactionId`, and `consultationFee` (Taka).
 - **Transaction:** References `patient` (`User`) and optional `appointment` (`Appointment`), storing `amount` (Taka), `method`, unique `transactionId`, `status` (`Paid`, `Unpaid`, `Failed`), and `createdAt`.
+- **Slot:** References `doctor` (`User`), `date`, `startTime`, `endTime`, positive `fee` (Taka), `mode` (`In-Person` | `Online`), `isBooked`, and `createdAt`. Same-doctor overlapping time ranges on the same date are rejected, and booked slots cannot be edited or deleted.
+- **Prescription:** References `appointment`, `doctor`, and `patient`, storing `medicines` (`[{ name, dosage, duration }]`, at least one required), optional `advice`, and `createdAt`.
 
 ## Test Credentials
 
