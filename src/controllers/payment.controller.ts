@@ -202,17 +202,22 @@ export const initiatePayment = async (
     }
 
     if (appointment.paymentStatus === "Paid") {
-      res.status(400).json({
+      res.status(409).json({
         status: "error",
+        code: "BOOKING_NOT_PAYABLE",
         message: "This appointment has already been paid.",
       });
       return;
     }
 
-    if (appointment.status === "Cancelled") {
-      res.status(400).json({
+    if (
+      appointment.status === "Cancelled" ||
+      appointment.status === "Completed"
+    ) {
+      res.status(409).json({
         status: "error",
-        message: "Cannot pay for a cancelled appointment.",
+        code: "BOOKING_NOT_PAYABLE",
+        message: `Cannot pay for a ${appointment.status.toLowerCase()} appointment.`,
       });
       return;
     }
@@ -239,16 +244,27 @@ export const initiatePayment = async (
     }
 
     const doctor = await User.findById(appointment.doctor).select("name");
-    const tranId = `SC-${String(appointment._id).slice(-8).toUpperCase()}-${Date.now()}`;
 
-    appointment.transactionId = tranId;
-    if (
+    // Stable transactionId across retries and multi-tab attempts while unpaid
+    const existingTranId =
+      typeof appointment.transactionId === "string"
+        ? appointment.transactionId.trim()
+        : "";
+    const tranId =
+      existingTranId ||
+      `SC-${String(appointment._id).slice(-8).toUpperCase()}-${Date.now()}`;
+
+    const needsReset =
       appointment.paymentStatus === "Failed" ||
-      appointment.paymentStatus === "Cancelled"
-    ) {
-      appointment.paymentStatus = "Unpaid";
+      appointment.paymentStatus === "Cancelled";
+
+    if (!existingTranId || needsReset) {
+      appointment.transactionId = tranId;
+      if (needsReset) {
+        appointment.paymentStatus = "Unpaid";
+      }
+      await appointment.save();
     }
-    await appointment.save();
 
     const { gatewayUrl } = await initiateSslCommerzSession({
       transactionId: tranId,
