@@ -14,6 +14,7 @@ export type AppointmentPaymentStatus = (typeof PAYMENT_STATUSES)[number];
 export interface IAppointment extends Document {
   patient: mongoose.Types.ObjectId;
   doctor: mongoose.Types.ObjectId;
+  slot?: mongoose.Types.ObjectId;
   date: Date;
   slotTime: string;
   status: AppointmentStatus;
@@ -34,6 +35,11 @@ const appointmentSchema = new Schema<IAppointment>(
       type: Schema.Types.ObjectId,
       ref: "User",
       required: [true, "Doctor is required"],
+    },
+    slot: {
+      type: Schema.Types.ObjectId,
+      ref: "Slot",
+      default: undefined,
     },
     date: {
       type: Date,
