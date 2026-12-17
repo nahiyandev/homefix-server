@@ -163,7 +163,7 @@ This repository includes a `render.yaml` blueprint for Render Node.js Web Servic
 | `PATCH` | `/api/appointments/:id/cancel`  | Patient (`patient`) | Cancel own `Pending` or `Confirmed` appointment and release its slot (`403` for another user's appointment, `400` if Completed/Cancelled) |
 | `GET`   | `/api/payments/mine`            | Patient (`patient`) | List the logged-in patient's own payment transactions (newest first) with amount, method, transaction ID, status, and date           |
 | `GET`   | `/api/payments/:appointmentId/invoice` | Patient (`patient`) | Generate and download a real PDF invoice (`pdfkit`) for the patient's own `Paid` appointment (`403` for another patient's appointment, `400` if unpaid) |
-| `POST`  | `/api/payments/initiate`        | Patient (`patient`) | Start an SSLCommerz sandbox session for an unpaid appointment, persist `tran_id`, and return `GatewayPageURL` (`400` if already Paid) |
+| `POST`  | `/api/payments/initiate`        | Patient (`patient`) | Start an SSLCommerz sandbox session for an unpaid appointment, reuse stable `transactionId` across retries, and return `GatewayPageURL` (`409 BOOKING_NOT_PAYABLE` if already Paid/Cancelled/Completed) |
 | `POST`  | `/api/payments/success`         | SSLCommerz Gateway  | Validates payment with SSLCommerz Validation API, sets appointment `Confirmed` + `Paid`, creates `Transaction`, redirects to client  |
 | `POST`  | `/api/payments/fail`            | SSLCommerz Gateway  | Marks appointment `paymentStatus: Failed` (keeps `Pending`), releases slot, creates no Transaction, redirects to client              |
 | `POST`  | `/api/payments/cancel`          | SSLCommerz Gateway  | Marks appointment `paymentStatus: Cancelled` (keeps `Pending`), releases slot, creates no Transaction, redirects to client           |
@@ -183,7 +183,7 @@ This repository includes a `render.yaml` blueprint for Render Node.js Web Servic
 | `PATCH`  | `/api/slots/:id`                      | Operator (`operator`) | Edit an unbooked slot owned by the doctor (`403` if another doctor's slot, `400` if booked or overlapping)                           |
 | `DELETE` | `/api/slots/:id`                      | Operator (`operator`) | Delete an unbooked slot owned by the doctor (`403` if another doctor's slot, `400` if booked)                                        |
 | `GET`    | `/api/appointments/doctor`            | Operator (`operator`) | List the logged-in doctor's incoming appointments with patient name, phone, and saved prescription; supports `?status=` and `?date=` |
-| `PATCH`  | `/api/appointments/:id/status`        | Operator (`operator`) | Update own appointment status to `Confirmed` or `Completed` (`403` if not owner, `400` if already `Cancelled`)                       |
+| `PATCH`  | `/api/appointments/:id/status`        | Operator (`operator`) | Update own appointment status to `Confirmed` (requires `paymentStatus === "Paid"`, returns `400` otherwise) or `Completed` (`403` if not owner, `400` if already `Cancelled`) |
 | `POST`   | `/api/appointments/:id/prescription`  | Operator (`operator`) | Create a digital prescription (`medicines[]`, optional `advice`) for own `Completed` appointment (`400` if not Completed)            |
 | `GET`    | `/api/analytics/operator` (or `/api/operator/analytics`) | Operator (`operator`) | MongoDB aggregation over the doctor's appointments: total & per-status counts (`Pending`, `Confirmed`, `Completed`, `Cancelled`), total & monthly Paid+Completed revenue, distinct patients, average rating, daily & monthly breakdowns |
 
