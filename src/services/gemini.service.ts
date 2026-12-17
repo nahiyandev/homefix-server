@@ -187,7 +187,14 @@ export const generateHealthGuidance = async (
   });
 
   const candidateModels = Array.from(
-    new Set([env.geminiModel, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"])
+    new Set([
+      env.geminiModel,
+      "gemini-2.5-flash",
+      "gemini-2.5-flash-lite",
+      "gemini-flash-lite-latest",
+      "gemini-3.1-flash-lite",
+      "gemini-flash-latest",
+    ])
   );
 
   let rawJsonText = "";
@@ -196,45 +203,58 @@ export const generateHealthGuidance = async (
   for (const model of candidateModels) {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: SYSTEM_INSTRUCTION }],
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
         },
-        contents,
-        generationConfig: {
-          temperature: 0.3,
-          responseMimeType: "application/json",
-          responseSchema: RESPONSE_SCHEMA,
-        },
-      }),
-    });
+        signal: AbortSignal.timeout(15000),
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: SYSTEM_INSTRUCTION }],
+          },
+          contents,
+          generationConfig: {
+            temperature: 0.3,
+            responseMimeType: "application/json",
+            responseSchema: RESPONSE_SCHEMA,
+          },
+        }),
+      });
 
-    const data = (await response.json().catch(() => null)) as
-      | GeminiApiResponse
-      | null;
+      const data = (await response.json().catch(() => null)) as
+        | GeminiApiResponse
+        | null;
 
-    if (response.ok) {
-      const text = data?.candidates?.[0]?.content?.parts
-        ?.map((p) => p.text || "")
-        .join("")
-        .trim();
+      if (response.ok) {
+        const text = data?.candidates?.[0]?.content?.parts
+          ?.map((p) => p.text || "")
+          .join("")
+          .trim();
 
-      if (text) {
-        rawJsonText = text;
-        break;
+        if (text) {
+          rawJsonText = text;
+          break;
+        }
+      } else {
+        lastErrorMessage =
+          data?.error?.message || `AI service returned status ${response.status}.`;
+        // Fall back to next available Flash model on not-found, quota/rate, or transient server errors
+        if (
+          response.status !== 404 &&
+          response.status !== 429 &&
+          response.status !== 500 &&
+          response.status !== 503
+        ) {
+          break;
+        }
       }
-    } else {
+    } catch (fetchErr) {
       lastErrorMessage =
-        data?.error?.message || `AI service returned status ${response.status}.`;
-      // Only fall back to another model on model-not-found or overload errors
-      if (response.status !== 404 && response.status !== 503) {
-        break;
-      }
+        fetchErr instanceof Error
+          ? fetchErr.message
+          : "Request to AI service timed out.";
     }
   }
 
