@@ -1,0 +1,321 @@
+import { env } from "../config/env";
+
+export const SAFECARE_DEPARTMENTS = [
+  "Cardiology",
+  "Neurology",
+  "Pediatrics",
+  "Dermatology",
+  "Orthopedics",
+  "General Medicine",
+] as const;
+
+export const FIXED_HEALTH_DISCLAIMER =
+  "This assistant gives general health information only. It is not a diagnosis. Please consult a verified doctor.";
+
+export interface ChatHistoryItem {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface StructuredHealthReply {
+  isEmergency: boolean;
+  urgentWarning?: string;
+  summary: string;
+  possibleAreas: string[];
+  selfCare: string[];
+  warningSigns: string[];
+  suggestedSpecialties: string[];
+  disclaimer: string;
+}
+
+const EMERGENCY_PATTERNS: RegExp[] = [
+  /\bchest\s*pain\b/i,
+  /\bchest\s*tightness\b/i,
+  /\bdifficulty\s*breathing\b/i,
+  /\bshortness\s*of\s*breath\b/i,
+  /\bcan(?:'|no)?t\s*breathe\b/i,
+  /\bheavy\s*bleeding\b/i,
+  /\bsevere\s*bleeding\b/i,
+  /\buncontrolled\s*bleeding\b/i,
+  /\bloss\s*of\s*consciousness\b/i,
+  /\bunconscious\b/i,
+  /\bpassed\s*out\b/i,
+  /\bsevere\s*head\s*injury\b/i,
+  /\bhead\s*trauma\b/i,
+  /\bsudden\s*paralysis\b/i,
+  /\bslurred\s*speech\b/i,
+];
+
+const hasEmergencySignal = (message: string): boolean => {
+  return EMERGENCY_PATTERNS.some((pattern) => pattern.test(message));
+};
+
+const SYSTEM_INSTRUCTION = `You are the SafeCare Health Information Assistant for a telehealth specialist booking platform in Bangladesh.
+
+HARD SAFETY RULES (NEVER VIOLATE):
+1. NEVER give a definite medical diagnosis.
+2. NEVER name a specific disease as certain or state "you have <condition>". Always phrase possibleAreas as general possibilities (e.g., "May relate to viral respiratory illness", "Could be associated with tension or hydration issues").
+3. NEVER prescribe or recommend any specific medicine, drug name, brand name, or dosage (no mg, tablets, pills, or dosing schedules). Keep selfCare strictly to safe, general non-medication comfort measures (rest, fluids, cool compress, posture, monitoring temperature, keeping a symptom log).
+4. EMERGENCY RULE: If the user mentions ANY emergency signs (such as chest pain, difficulty breathing, shortness of breath, heavy bleeding, loss of consciousness, fainting, or severe head injury), you MUST set isEmergency to true, put an urgent-care warning in urgentWarning instructing them to seek immediate emergency medical care or call 999 right away, and start summary with an urgent-care warning.
+5. Suggest 1 to 3 relevant departments ONLY from this exact list: Cardiology, Neurology, Pediatrics, Dermatology, Orthopedics, General Medicine.
+6. Return ONLY valid JSON matching the requested schema. Keep every item concise, clear, and empathetic.
+
+Required JSON shape:
+{
+  "isEmergency": boolean,
+  "urgentWarning": string (non-empty urgent warning if isEmergency is true, otherwise empty string),
+  "summary": string (one concise line restating what the patient described; if emergency, start with an urgent-care warning),
+  "possibleAreas": string[] (2 to 4 general non-diagnostic areas the symptoms may relate to),
+  "selfCare": string[] (3 to 5 simple, safe, non-medication self-care steps),
+  "warningSigns": string[] (3 to 5 red-flag symptoms that mean seek urgent medical care),
+  "suggestedSpecialties": string[] (1 to 3 items from: Cardiology, Neurology, Pediatrics, Dermatology, Orthopedics, General Medicine)
+}`;
+
+const RESPONSE_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    isEmergency: { type: "BOOLEAN" },
+    urgentWarning: { type: "STRING" },
+    summary: { type: "STRING" },
+    possibleAreas: {
+      type: "ARRAY",
+      items: { type: "STRING" },
+    },
+    selfCare: {
+      type: "ARRAY",
+      items: { type: "STRING" },
+    },
+    warningSigns: {
+      type: "ARRAY",
+      items: { type: "STRING" },
+    },
+    suggestedSpecialties: {
+      type: "ARRAY",
+      items: { type: "STRING" },
+    },
+  },
+  required: [
+    "isEmergency",
+    "urgentWarning",
+    "summary",
+    "possibleAreas",
+    "selfCare",
+    "warningSigns",
+    "suggestedSpecialties",
+  ],
+};
+
+interface GeminiApiResponse {
+  candidates?: Array<{
+    content?: {
+      parts?: Array<{
+        text?: string;
+      }>;
+    };
+  }>;
+  error?: {
+    message?: string;
+    code?: number;
+  };
+}
+
+const normalizeStringArray = (
+  value: unknown,
+  minFallback: string[],
+  maxItems: number
+): string[] => {
+  if (!Array.isArray(value)) return minFallback;
+  const cleaned = value
+    .filter((item): item is string => typeof item === "string")
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .slice(0, maxItems);
+  return cleaned.length > 0 ? cleaned : minFallback;
+};
+
+const normalizeSpecialties = (value: unknown, isEmergency: boolean): string[] => {
+  const validSet = new Map(
+    SAFECARE_DEPARTMENTS.map((dept) => [dept.toLowerCase(), dept])
+  );
+
+  const matched: string[] = [];
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (typeof item !== "string") continue;
+      const found = validSet.get(item.trim().toLowerCase());
+      if (found && !matched.includes(found)) {
+        matched.push(found);
+      }
+      if (matched.length >= 3) break;
+    }
+  }
+
+  if (matched.length === 0) {
+    return isEmergency ? ["Cardiology", "General Medicine"] : ["General Medicine"];
+  }
+
+  return matched;
+};
+
+export const generateHealthGuidance = async (
+  message: string,
+  history: ChatHistoryItem[] = []
+): Promise<StructuredHealthReply> => {
+  const apiKey = env.geminiApiKey || process.env.GEMINI_API_KEY || "";
+  if (!apiKey) {
+    throw new Error("GEMINI_API_KEY is not configured on the server.");
+  }
+
+  const emergencyDetected = hasEmergencySignal(message);
+
+  const contents: Array<{
+    role: "user" | "model";
+    parts: Array<{ text: string }>;
+  }> = [];
+
+  for (const entry of history.slice(-8)) {
+    if (!entry.content.trim()) continue;
+    contents.push({
+      role: entry.role === "assistant" ? "model" : "user",
+      parts: [{ text: entry.content.trim().slice(0, 1200) }],
+    });
+  }
+
+  contents.push({
+    role: "user",
+    parts: [{ text: message.trim() }],
+  });
+
+  const candidateModels = Array.from(
+    new Set([env.geminiModel, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"])
+  );
+
+  let rawJsonText = "";
+  let lastErrorMessage = "Failed to get a response from the AI assistant.";
+
+  for (const model of candidateModels) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: SYSTEM_INSTRUCTION }],
+        },
+        contents,
+        generationConfig: {
+          temperature: 0.3,
+          responseMimeType: "application/json",
+          responseSchema: RESPONSE_SCHEMA,
+        },
+      }),
+    });
+
+    const data = (await response.json().catch(() => null)) as
+      | GeminiApiResponse
+      | null;
+
+    if (response.ok) {
+      const text = data?.candidates?.[0]?.content?.parts
+        ?.map((p) => p.text || "")
+        .join("")
+        .trim();
+
+      if (text) {
+        rawJsonText = text;
+        break;
+      }
+    } else {
+      lastErrorMessage =
+        data?.error?.message || `AI service returned status ${response.status}.`;
+      // Only fall back to another model on model-not-found or overload errors
+      if (response.status !== 404 && response.status !== 503) {
+        break;
+      }
+    }
+  }
+
+  if (!rawJsonText) {
+    throw new Error(lastErrorMessage);
+  }
+
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(rawJsonText) as Record<string, unknown>;
+  } catch {
+    throw new Error("AI service returned an unexpected response format.");
+  }
+
+  const isEmergency = emergencyDetected || Boolean(parsed.isEmergency);
+
+  const defaultUrgentWarning =
+    "URGENT CARE WARNING: The symptoms you described may be a medical emergency. Please seek emergency medical care immediately or call 999 right away.";
+
+  let urgentWarning =
+    typeof parsed.urgentWarning === "string" && parsed.urgentWarning.trim()
+      ? parsed.urgentWarning.trim()
+      : isEmergency
+        ? defaultUrgentWarning
+        : "";
+
+  if (isEmergency && !/urgent|emergency|999|immediately/i.test(urgentWarning)) {
+    urgentWarning = `${defaultUrgentWarning} ${urgentWarning}`.trim();
+  }
+
+  let summary =
+    typeof parsed.summary === "string" && parsed.summary.trim()
+      ? parsed.summary.trim()
+      : "You shared symptoms that warrant careful monitoring and guidance from a verified specialist.";
+
+  if (isEmergency && !/urgent|emergency|999|immediately/i.test(summary)) {
+    summary = `URGENT: Please seek immediate emergency medical care (call 999). ${summary}`;
+  }
+
+  const possibleAreas = normalizeStringArray(
+    parsed.possibleAreas,
+    [
+      "May relate to a general medical concern that should be evaluated by a physician",
+      "Could be associated with fatigue, hydration, or seasonal factors",
+    ],
+    4
+  );
+
+  const selfCare = normalizeStringArray(
+    parsed.selfCare,
+    [
+      "Rest and avoid strenuous activity until you feel evaluated",
+      "Stay hydrated with water or oral rehydration fluids",
+      "Track when your symptoms started and whether they change",
+    ],
+    5
+  );
+
+  const warningSigns = normalizeStringArray(
+    parsed.warningSigns,
+    [
+      "Symptoms that suddenly worsen or become severe",
+      "Difficulty breathing, chest discomfort, or dizziness",
+      "High persistent fever or confusion",
+    ],
+    5
+  );
+
+  const suggestedSpecialties = normalizeSpecialties(
+    parsed.suggestedSpecialties,
+    isEmergency
+  );
+
+  return {
+    isEmergency,
+    ...(urgentWarning ? { urgentWarning } : {}),
+    summary,
+    possibleAreas,
+    selfCare,
+    warningSigns,
+    suggestedSpecialties,
+    disclaimer: FIXED_HEALTH_DISCLAIMER,
+  };
+};
