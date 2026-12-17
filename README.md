@@ -26,7 +26,7 @@ src/
 ├── config/         # Environment configuration and database connection
 ├── controllers/    # Route handler logic (health, auth, doctors, users, upload)
 ├── middleware/     # JWT authentication and role-based access middleware
-├── models/         # Mongoose schemas and models (User, Appointment, Transaction, Slot, Prescription)
+├── models/         # Mongoose schemas and models (User, Appointment, Transaction, Slot, Prescription, Review, ContactMessage, Wishlist)
 ├── routes/         # API route definitions
 ├── scripts/        # Database seed scripts (test accounts + sample verified doctors)
 ├── types/          # Express TypeScript type extensions
@@ -124,10 +124,27 @@ This repository includes a `render.yaml` blueprint for Render Node.js Web Servic
 
 | Method | Endpoint                | Access | Description                                                                                                          |
 | ------ | ----------------------- | ------ | -------------------------------------------------------------------------------------------------------------------- |
-| `GET`  | `/api/doctors`          | Public | Verified specialists with `department`, `minFee`, `maxFee`, `location`, `search`, `sort` (`fee-asc`, `fee-desc`, `rating-desc`), and server-side `page`/`limit` pagination + `total` count |
-| `GET`  | `/api/doctors/featured`  | Public | Top-rated verified specialists (limit 6) and live platform metrics (`verifiedDoctors`, `departmentsCount`, `totalReviews`) |
+| `GET`  | `/api/doctors`          | Public | Verified specialists with `department`, `minFee`, `maxFee`, `location`, `search`, `sort` (`fee-asc`, `fee-desc`, `rating-desc`), and server-side `page`/`limit` pagination + `total` count (ratings aggregated live from `Review`) |
+| `GET`  | `/api/doctors/featured`  | Public | Top-rated verified specialists (limit 6) with live aggregated ratings and platform metrics |
+| `GET`  | `/api/departments` (or `/api/doctors/departments`) | Public | Distinct medical departments and verified specialist counts computed dynamically from MongoDB |
+| `GET`  | `/api/analytics/public` | Public | Live public platform counts (`verifiedDoctors`, `departmentsCount`, `completedAppointments`, `totalReviews`) computed from MongoDB |
 | `GET`  | `/api/doctors/:id/slots` | Public | Verified specialist's available/booked consultation slots (`?date=YYYY-MM-DD`) plus `availableDates` list                  |
+| `GET`  | `/api/doctors/:id/reviews` | Public | Real patient reviews submitted for a verified specialist plus live aggregated `averageRating` and `reviewCount` |
 | `GET`  | `/api/doctors/:id`       | Public | Public profile of one verified specialist (excludes password and email)                                                    |
+
+### Reviews & Patient Feedback
+
+| Method | Endpoint              | Access              | Description                                                                                                                   |
+| ------ | --------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `POST` | `/api/reviews`        | Patient (`patient`) | Submit a rating (1–5) and feedback for the patient's own `Completed` appointment (`403` otherwise, `409` on duplicate review) |
+| `GET`  | `/api/reviews/public` | Public              | Latest verified patient reviews with reviewer name, specialist name, department, rating, and feedback                         |
+
+### Contact Messages
+
+| Method | Endpoint              | Access          | Description                                                                             |
+| ------ | --------------------- | --------------- | --------------------------------------------------------------------------------------- |
+| `POST` | `/api/contact`        | Public          | Validate and store a support message (`name`, `email`, `subject`, `message`) in MongoDB |
+| `GET`  | `/api/admin/contacts` | Admin (`admin`) | Paginated inbox of all submitted contact messages (newest first)                        |
 
 ### Profile & Uploads
 
@@ -183,6 +200,7 @@ All admin endpoints require `authenticate` + `requireRole("admin")` (missing tok
 | `PATCH` | `/api/admin/users/:id/role`     | Admin (`admin`) | Update a user's role (`patient`, `operator`, or `admin`); admins cannot change their own role (`400`)                                  |
 | `PATCH` | `/api/admin/users/:id/suspend`  | Admin (`admin`) | Suspend or reactivate a user (`suspended: boolean`); admins cannot suspend themselves (`400`). Suspended users receive `403` on login and API calls |
 | `GET`   | `/api/admin/transactions`       | Admin (`admin`) | Paginated platform-wide payment audit log with patient name, amount, method, transaction ID, status, and date; supports `?status=`     |
+| `GET`   | `/api/admin/contacts`           | Admin (`admin`) | Paginated list of contact form submissions (`name`, `email`, `subject`, `message`, `createdAt`)                                       |
 
 ### AI Health Assistant (Gemini)
 
@@ -207,7 +225,9 @@ All admin endpoints require `authenticate` + `requireRole("admin")` (missing tok
 
 ## Data Models
 
-- **User:** Supports `patient`, `operator`, and `admin` roles with bcrypt-hashed passwords, profile info (`phone`, `bio`, `profileImage`), and operator specialist fields (`department`, `clinic`, `consultationFee`, `location`, `licenseNumber`, `isVerified`, `rating`, `totalReviews`).
+- **User:** Supports `patient`, `operator`, and `admin` roles with bcrypt-hashed passwords, profile info (`phone`, `bio`, `profileImage`), and operator specialist fields (`department`, `clinic`, `consultationFee`, `location`, `licenseNumber`, `isVerified`). Doctor ratings are never stored statically on `User`; they are aggregated dynamically from `Review`.
+- **Review:** References `patient`, `doctor` (`User`), and `appointment` (`Appointment`), storing integer `rating` (1–5), `feedback`, and `createdAt` with a unique index on `{ patient, appointment }`.
+- **ContactMessage:** Stores public support messages (`name`, `email`, `subject`, `message`, `createdAt`) viewable by admins at `GET /api/admin/contacts`.
 - **Appointment:** References `patient`, `doctor` (`User`), and optional `slot` (`Slot`), scheduled `date`, `slotTime`, `status` (`Pending`, `Confirmed`, `Completed`, `Cancelled`), `paymentStatus` (`Paid`, `Unpaid`), optional `transactionId`, and `consultationFee` (Taka).
 - **Transaction:** References `patient` (`User`) and optional `appointment` (`Appointment`), storing `amount` (Taka), `method`, unique `transactionId`, `status` (`Paid`, `Unpaid`, `Failed`), and `createdAt`.
 - **Slot:** References `doctor` (`User`), `date`, `startTime`, `endTime`, positive `fee` (Taka), `mode` (`In-Person` | `Online`), `isBooked`, and `createdAt`. Same-doctor overlapping time ranges on the same date are rejected, and booked slots cannot be edited or deleted.
