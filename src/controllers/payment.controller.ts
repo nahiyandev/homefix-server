@@ -39,35 +39,76 @@ const findAppointmentForCallback = async (
   return null;
 };
 
-const finalizeSuccessfulPayment = async (
+const isDuplicateKeyError = (error: unknown): boolean => {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: number }).code === 11000
+  );
+};
+
+const upsertPaidTransaction = async (
+  appointment: IAppointment,
+  tranId: string,
+  amount: number
+): Promise<void> => {
+  const effectiveTranId = appointment.transactionId || tranId;
+  try {
+    await Transaction.findOneAndUpdate(
+      { transactionId: effectiveTranId },
+      {
+        $setOnInsert: {
+          patient: appointment.patient,
+          doctor: appointment.doctor,
+          appointment: appointment._id,
+          amount: amount > 0 ? amount : appointment.consultationFee,
+          method: "SSLCommerz",
+          transactionId: effectiveTranId,
+          status: "Paid",
+        },
+      },
+      { upsert: true, new: true }
+    );
+  } catch (txError) {
+    if (!isDuplicateKeyError(txError)) {
+      throw txError;
+    }
+    // Concurrent callback/IPN already persisted this transaction record
+  }
+};
+
+export const finalizeSuccessfulPayment = async (
   appointment: IAppointment,
   tranId: string,
   amount: number
 ): Promise<void> => {
   // Idempotent: if already Paid, ensure Transaction exists without duplicating
   if (appointment.paymentStatus === "Paid") {
-    await Transaction.findOneAndUpdate(
-      { transactionId: appointment.transactionId || tranId },
-      {
-        $setOnInsert: {
-          patient: appointment.patient,
-          doctor: appointment.doctor,
-          appointment: appointment._id,
-          amount: appointment.consultationFee,
-          method: "SSLCommerz",
-          transactionId: appointment.transactionId || tranId,
-          status: "Paid",
-        },
-      },
-      { upsert: true, new: true }
-    );
+    await upsertPaidTransaction(appointment, tranId, amount);
     return;
   }
 
   appointment.status = "Confirmed";
   appointment.paymentStatus = "Paid";
-  appointment.transactionId = tranId;
-  await appointment.save();
+  appointment.transactionId = appointment.transactionId || tranId;
+
+  try {
+    await appointment.save();
+  } catch (saveError) {
+    if (!isDuplicateKeyError(saveError)) {
+      throw saveError;
+    }
+
+    // Re-read appointment: if a concurrent callback/IPN already marked it Paid, treat as success
+    const latest = await Appointment.findById(appointment._id);
+    if (latest && latest.paymentStatus === "Paid") {
+      await upsertPaidTransaction(latest, tranId, amount);
+      return;
+    }
+
+    throw saveError;
+  }
 
   if (appointment.slot) {
     await Slot.updateOne(
@@ -76,21 +117,7 @@ const finalizeSuccessfulPayment = async (
     );
   }
 
-  await Transaction.findOneAndUpdate(
-    { transactionId: tranId },
-    {
-      $setOnInsert: {
-        patient: appointment.patient,
-        doctor: appointment.doctor,
-        appointment: appointment._id,
-        amount: amount > 0 ? amount : appointment.consultationFee,
-        method: "SSLCommerz",
-        transactionId: tranId,
-        status: "Paid",
-      },
-    },
-    { upsert: true, new: true }
-  );
+  await upsertPaidTransaction(appointment, tranId, amount);
 };
 
 export const getMyPayments = async (
