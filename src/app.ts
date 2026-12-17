@@ -5,7 +5,9 @@ import appointmentRouter from "./routes/appointment.routes";
 import authRouter from "./routes/auth.routes";
 import doctorRouter from "./routes/doctor.routes";
 import healthRouter from "./routes/health.routes";
+import operatorRouter from "./routes/operator.routes";
 import paymentRouter from "./routes/payment.routes";
+import slotRouter from "./routes/slot.routes";
 import uploadRouter from "./routes/upload.routes";
 import userRouter from "./routes/user.routes";
 
@@ -35,5 +37,7 @@ app.use("/api/users", userRouter);
 app.use("/api/upload", uploadRouter);
 app.use("/api/appointments", appointmentRouter);
 app.use("/api/payments", paymentRouter);
+app.use("/api/slots", slotRouter);
+app.use("/api/operator", operatorRouter);
 
 export default app;
