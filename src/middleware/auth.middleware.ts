@@ -39,6 +39,14 @@ export const authenticate = async (
       return;
     }
 
+    if (user.isSuspended) {
+      res.status(403).json({
+        status: "error",
+        message: "Your account has been suspended. Please contact support.",
+      });
+      return;
+    }
+
     req.user = user;
     next();
   } catch {

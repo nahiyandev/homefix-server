@@ -106,6 +106,14 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
+    if (user.isSuspended) {
+      res.status(403).json({
+        status: "error",
+        message: "Your account has been suspended. Please contact support.",
+      });
+      return;
+    }
+
     const token = signAuthToken({
       id: String(user._id),
       role: user.role,
@@ -189,6 +197,12 @@ export const googleAuth = async (
         role: "patient",
         ...(payload.picture ? { profileImage: payload.picture } : {}),
       });
+    } else if (user.isSuspended) {
+      res.status(403).json({
+        status: "error",
+        message: "Your account has been suspended. Please contact support.",
+      });
+      return;
     }
 
     const token = signAuthToken({

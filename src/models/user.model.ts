@@ -18,6 +18,8 @@ export interface PublicUser {
   location?: string;
   licenseNumber?: string;
   isVerified?: boolean;
+  rejectionReason?: string;
+  isSuspended: boolean;
   rating?: number;
   totalReviews?: number;
   createdAt: Date;
@@ -53,6 +55,8 @@ export interface IUser extends Document {
   location?: string;
   licenseNumber?: string;
   isVerified?: boolean;
+  rejectionReason?: string;
+  isSuspended: boolean;
   rating?: number;
   totalReviews?: number;
   createdAt: Date;
@@ -132,6 +136,15 @@ const userSchema = new Schema<IUser>(
       type: Boolean,
       default: undefined,
     },
+    rejectionReason: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
+    isSuspended: {
+      type: Boolean,
+      default: false,
+    },
     rating: {
       type: Number,
       min: 0,
@@ -210,6 +223,7 @@ userSchema.methods.toPublicUser = function toPublicUser(): PublicUser {
     name: this.name,
     email: this.email,
     role: this.role,
+    isSuspended: Boolean(this.isSuspended),
     createdAt: this.createdAt,
   };
 
@@ -226,6 +240,7 @@ userSchema.methods.toPublicUser = function toPublicUser(): PublicUser {
     if (this.location) result.location = this.location;
     if (this.licenseNumber) result.licenseNumber = this.licenseNumber;
     result.isVerified = Boolean(this.isVerified);
+    if (this.rejectionReason) result.rejectionReason = this.rejectionReason;
     result.rating = typeof this.rating === "number" ? this.rating : 0;
     result.totalReviews =
       typeof this.totalReviews === "number" ? this.totalReviews : 0;

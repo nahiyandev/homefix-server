@@ -34,6 +34,7 @@ export const getDoctors = async (
     const filter: Record<string, unknown> = {
       role: "operator",
       isVerified: true,
+      isSuspended: { $ne: true },
     };
 
     if (department && department.toLowerCase() !== "all") {
@@ -113,7 +114,11 @@ export const getFeaturedDoctors = async (
   res: Response
 ): Promise<void> => {
   try {
-    const verifiedFilter = { role: "operator" as const, isVerified: true };
+    const verifiedFilter = {
+      role: "operator" as const,
+      isVerified: true,
+      isSuspended: { $ne: true },
+    };
 
     const [docs, verifiedDoctors, distinctDepartments, reviewTotals] =
       await Promise.all([
@@ -175,6 +180,7 @@ export const getDoctorById = async (
       _id: id,
       role: "operator",
       isVerified: true,
+      isSuspended: { $ne: true },
     });
 
     if (!doctor) {
