@@ -141,6 +141,20 @@ Avatar uploads (`POST /api/upload/avatar`) accept multipart form data under the 
 | `POST`   | `/api/appointments/:id/prescription`  | Operator (`operator`) | Create a digital prescription (`medicines[]`, optional `advice`) for own `Completed` appointment (`400` if not Completed)            |
 | `GET`    | `/api/operator/analytics`             | Operator (`operator`) | MongoDB aggregation over the doctor's appointments: total/confirmed/completed counts, total & monthly Paid+Completed revenue, distinct patients, average rating, and daily revenue breakdown |
 
+### Admin Platform Management
+
+All admin endpoints require `authenticate` + `requireRole("admin")` (missing token returns `401`, non-admin returns `403`):
+
+| Method  | Endpoint                        | Access          | Description                                                                                                                            |
+| ------- | ------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`   | `/api/admin/analytics`          | Admin (`admin`) | Global MongoDB aggregation: total users & breakdown by role, verified doctors, pending verifications, total/active appointments, Paid+Completed revenue, and top 5 specialties |
+| `GET`   | `/api/admin/doctors/pending`    | Admin (`admin`) | Unverified, non-suspended operators awaiting verification (newest first); supports `?search=` (name or department)                     |
+| `PATCH` | `/api/admin/doctors/:id/verify` | Admin (`admin`) | Approve (`verified: true`) or reject (`verified: false`, optional `reason`) an operator account (`400` if target is not an operator)   |
+| `GET`   | `/api/admin/users`              | Admin (`admin`) | Paginated list of all users (newest first, passwords excluded) with `?role=`, `?search=`, `page`, `limit`, and `total`                 |
+| `PATCH` | `/api/admin/users/:id/role`     | Admin (`admin`) | Update a user's role (`patient`, `operator`, or `admin`); admins cannot change their own role (`400`)                                  |
+| `PATCH` | `/api/admin/users/:id/suspend`  | Admin (`admin`) | Suspend or reactivate a user (`suspended: boolean`); admins cannot suspend themselves (`400`). Suspended users receive `403` on login and API calls |
+| `GET`   | `/api/admin/transactions`       | Admin (`admin`) | Paginated platform-wide payment audit log with patient name, amount, method, transaction ID, status, and date; supports `?status=`     |
+
 ## Data Models
 
 - **User:** Supports `patient`, `operator`, and `admin` roles with bcrypt-hashed passwords, profile info (`phone`, `bio`, `profileImage`), and operator specialist fields (`department`, `clinic`, `consultationFee`, `location`, `licenseNumber`, `isVerified`, `rating`, `totalReviews`).
