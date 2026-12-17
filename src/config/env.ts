@@ -21,5 +21,8 @@ export const env = {
   port: Number(process.env.PORT) || 5000,
   nodeEnv: process.env.NODE_ENV || "development",
   mongoUri: process.env.MONGODB_URI || "",
+  jwtSecret: process.env.JWT_SECRET || "",
+  googleClientId: process.env.GOOGLE_CLIENT_ID || "",
+  googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || "",
   allowedOrigins: parseAllowedOrigins(process.env.CLIENT_URL),
 };
