@@ -130,6 +130,7 @@ Avatar uploads (`POST /api/upload/avatar`) accept multipart form data under the 
 | `GET`   | `/api/appointments/:id`         | Authenticated       | Read one appointment's live status and doctor details (owner patient, assigned doctor, or admin only)                                |
 | `PATCH` | `/api/appointments/:id/cancel`  | Patient (`patient`) | Cancel own `Pending` or `Confirmed` appointment and release its slot (`403` for another user's appointment, `400` if Completed/Cancelled) |
 | `GET`   | `/api/payments/mine`            | Patient (`patient`) | List the logged-in patient's own payment transactions (newest first) with amount, method, transaction ID, status, and date           |
+| `GET`   | `/api/payments/:appointmentId/invoice` | Patient (`patient`) | Generate and download a real PDF invoice (`pdfkit`) for the patient's own `Paid` appointment (`403` for another patient's appointment, `400` if unpaid) |
 | `POST`  | `/api/payments/initiate`        | Patient (`patient`) | Start an SSLCommerz sandbox session for an unpaid appointment, persist `tran_id`, and return `GatewayPageURL` (`400` if already Paid) |
 | `POST`  | `/api/payments/success`         | SSLCommerz Gateway  | Validates payment with SSLCommerz Validation API, sets appointment `Confirmed` + `Paid`, creates `Transaction`, redirects to client  |
 | `POST`  | `/api/payments/fail`            | SSLCommerz Gateway  | Marks appointment `paymentStatus: Failed` (keeps `Pending`), releases slot, creates no Transaction, redirects to client              |
@@ -180,6 +181,14 @@ All admin endpoints require `authenticate` + `requireRole("admin")` (missing tok
 - **Non-Diagnostic Guardrails:** The AI Health Assistant never provides a definite diagnosis, never names a disease as certain, and never prescribes medications or dosages.
 - **Emergency Detection:** Mentions of urgent warning signs (chest pain, difficulty breathing, heavy bleeding, loss of consciousness, severe head injury) always trigger an urgent-care warning instructing the patient to seek immediate emergency care (999).
 - **Server-Only Key & Quota Control:** `GEMINI_API_KEY` lives exclusively in server `.env` (never exposed to the client or committed). Per-user rate limiting enforces 20 chat requests per hour (`429 Too Many Requests`).
+
+### Patient Doctor Wishlist
+
+| Method   | Endpoint                   | Access              | Description                                                                                            |
+| -------- | -------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------ |
+| `GET`    | `/api/wishlist`            | Patient (`patient`) | Return the logged-in patient's saved verified specialists (persisted in MongoDB)                       |
+| `POST`   | `/api/wishlist/:doctorId`  | Patient (`patient`) | Save a verified specialist to the patient's wishlist (unique `{ patient, doctor }` index prevents duplicates) |
+| `DELETE` | `/api/wishlist/:doctorId`  | Patient (`patient`) | Remove a specialist from the patient's wishlist                                                        |
 
 ## Data Models
 
