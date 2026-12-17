@@ -5,6 +5,7 @@ import { Prescription, type IPrescription } from "../models/prescription.model";
 import { Review } from "../models/review.model";
 import { Slot } from "../models/slot.model";
 import { User } from "../models/user.model";
+import { buildPaginatedResponse, parsePagination } from "../utils/pagination";
 import {
   getTodayUtcMidnight,
   getUtcDayRange,
@@ -151,6 +152,13 @@ export const getMyAppointments = async (
   }
 
   try {
+    const pagination = parsePagination(req.query);
+    if (!pagination.ok) {
+      res.status(400).json(pagination.error);
+      return;
+    }
+    const { page, pageSize, skip } = pagination;
+
     const statusParam =
       typeof req.query.status === "string"
         ? req.query.status.trim().toLowerCase()
@@ -172,9 +180,14 @@ export const getMyAppointments = async (
       filter.status = "Confirmed";
     }
 
-    const appointments = await Appointment.find(filter)
-      .sort({ createdAt: -1 })
-      .populate("doctor", DOCTOR_PUBLIC_SELECT);
+    const [appointments, totalItems] = await Promise.all([
+      Appointment.find(filter)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(pageSize)
+        .populate("doctor", DOCTOR_PUBLIC_SELECT),
+      Appointment.countDocuments(filter),
+    ]);
 
     const apptIds = appointments.map((a) => a._id);
     const existingReviews =
@@ -186,15 +199,19 @@ export const getMyAppointments = async (
         : [];
     const reviewedSet = new Set(existingReviews.map((r) => String(r.appointment)));
 
-    res.status(200).json({
-      status: "ok",
-      appointments: appointments.map((item) => ({
-        ...formatAppointment(
-          item as unknown as Parameters<typeof formatAppointment>[0]
-        ),
-        hasReviewed: reviewedSet.has(String(item._id)),
-      })),
-    });
+    res.status(200).json(
+      buildPaginatedResponse(
+        appointments.map((item) => ({
+          ...formatAppointment(
+            item as unknown as Parameters<typeof formatAppointment>[0]
+          ),
+          hasReviewed: reviewedSet.has(String(item._id)),
+        })),
+        page,
+        pageSize,
+        totalItems
+      )
+    );
   } catch {
     res.status(500).json({
       status: "error",
@@ -293,6 +310,13 @@ export const getDoctorAppointments = async (
   }
 
   try {
+    const pagination = parsePagination(req.query);
+    if (!pagination.ok) {
+      res.status(400).json(pagination.error);
+      return;
+    }
+    const { page, pageSize, skip } = pagination;
+
     const statusParam =
       typeof req.query.status === "string"
         ? req.query.status.trim().toLowerCase()
@@ -324,14 +348,22 @@ export const getDoctorAppointments = async (
       }
     }
 
-    const appointments = await Appointment.find(filter)
-      .sort({ createdAt: -1 })
-      .populate("patient", PATIENT_PUBLIC_SELECT);
+    const [appointments, totalItems] = await Promise.all([
+      Appointment.find(filter)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(pageSize)
+        .populate("patient", PATIENT_PUBLIC_SELECT),
+      Appointment.countDocuments(filter),
+    ]);
 
     const appointmentIds = appointments.map((a) => a._id);
-    const prescriptions = await Prescription.find({
-      appointment: { $in: appointmentIds },
-    }).sort({ createdAt: -1 });
+    const prescriptions =
+      appointmentIds.length > 0
+        ? await Prescription.find({
+            appointment: { $in: appointmentIds },
+          }).sort({ createdAt: -1 })
+        : [];
 
     const prescriptionMap = new Map<string, IPrescription>();
     for (const rx of prescriptions) {
@@ -341,15 +373,19 @@ export const getDoctorAppointments = async (
       }
     }
 
-    res.status(200).json({
-      status: "ok",
-      appointments: appointments.map((item) =>
-        formatDoctorAppointment(
-          item as unknown as Parameters<typeof formatDoctorAppointment>[0],
-          prescriptionMap.get(String(item._id)) ?? null
-        )
-      ),
-    });
+    res.status(200).json(
+      buildPaginatedResponse(
+        appointments.map((item) =>
+          formatDoctorAppointment(
+            item as unknown as Parameters<typeof formatDoctorAppointment>[0],
+            prescriptionMap.get(String(item._id)) ?? null
+          )
+        ),
+        page,
+        pageSize,
+        totalItems
+      )
+    );
   } catch {
     res.status(500).json({
       status: "error",
