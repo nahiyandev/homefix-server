@@ -124,7 +124,7 @@ This repository includes a `render.yaml` blueprint for Render Node.js Web Servic
 
 | Method | Endpoint                | Access | Description                                                                                                          |
 | ------ | ----------------------- | ------ | -------------------------------------------------------------------------------------------------------------------- |
-| `GET`  | `/api/doctors`          | Public | Verified specialists with `department`, `minFee`, `maxFee`, `location`, `search`, `sort` (`fee-asc`, `fee-desc`, `rating-desc`), and server-side `page`/`pageSize` pagination (`{ data, pagination: { page, pageSize, totalItems, totalPages, hasNext } }`; invalid params return `400 VALIDATION_ERROR`) |
+| `GET`  | `/api/doctors`          | Public | Verified specialists with `department`, `minFee`, `maxFee`, `location`, `search`, `sort` (`fee-asc`, `fee-desc`, `rating-desc`, `createdAt-desc`; invalid sort returns `400 VALIDATION_ERROR`), and server-side `page`/`pageSize` pagination (`{ data, pagination: { page, pageSize, totalItems, totalPages, hasNext } }`; invalid params return `400 VALIDATION_ERROR`) |
 | `GET`  | `/api/doctors/featured`  | Public | Top-rated verified specialists (limit 6) with live aggregated ratings and platform metrics |
 | `GET`  | `/api/departments` (or `/api/doctors/departments`) | Public | Distinct medical departments and verified specialist counts computed dynamically from MongoDB |
 | `GET`  | `/api/analytics/public` | Public | Live public platform counts (`verifiedDoctors`, `departmentsCount`, `completedAppointments`, `totalReviews`) computed from MongoDB |

@@ -94,6 +94,15 @@ const buildRatingLookupStages = () => [
   },
 ];
 
+const ALLOWED_DOCTOR_SORTS = [
+  "fee-asc",
+  "fee-desc",
+  "rating-desc",
+  "createdAt-desc",
+] as const;
+
+type DoctorSort = (typeof ALLOWED_DOCTOR_SORTS)[number];
+
 export const getDoctors = async (
   req: Request,
   res: Response
@@ -102,9 +111,26 @@ export const getDoctors = async (
     const department = getQueryString(req.query.department);
     const location = getQueryString(req.query.location);
     const search = getQueryString(req.query.search);
-    const sortParam = getQueryString(req.query.sort) || "rating-desc";
     const minFeeRaw = getQueryString(req.query.minFee);
     const maxFeeRaw = getQueryString(req.query.maxFee);
+
+    let sortParam: DoctorSort = "rating-desc";
+    if (req.query.sort !== undefined) {
+      const rawSort =
+        typeof req.query.sort === "string" ? req.query.sort.trim() : "";
+      if (
+        !rawSort ||
+        !ALLOWED_DOCTOR_SORTS.includes(rawSort as DoctorSort)
+      ) {
+        res.status(400).json({
+          status: "error",
+          code: "VALIDATION_ERROR",
+          message: `Invalid sort value. Allowed values: ${ALLOWED_DOCTOR_SORTS.join(", ")}.`,
+        });
+        return;
+      }
+      sortParam = rawSort as DoctorSort;
+    }
 
     const pagination = parsePagination(req.query);
     if (!pagination.ok) {
@@ -162,8 +188,10 @@ export const getDoctors = async (
       case "fee-desc":
         sortSpec = { consultationFee: -1, _sortRating: -1, name: 1 };
         break;
+      case "createdAt-desc":
+        sortSpec = { createdAt: -1, _id: -1 };
+        break;
       case "rating-desc":
-      default:
         sortSpec = { _sortRating: -1, reviewCount: -1, name: 1 };
         break;
     }
