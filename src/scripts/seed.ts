@@ -1,7 +1,9 @@
 import mongoose from "mongoose";
 import { connectDatabase } from "../config/db";
 import { Appointment } from "../models/appointment.model";
+import { Slot, type SlotMode } from "../models/slot.model";
 import { User, type UserRole } from "../models/user.model";
+import { getTodayUtcMidnight } from "../utils/time";
 
 interface SeedAccount {
   name: string;
@@ -197,32 +199,125 @@ const seedUsers = async (): Promise<void> => {
     ]);
 
     if (testPatient && testDoctor) {
-      const existingAppointment = await Appointment.exists({
+      // Seed 4 sample slots for doctor@safecare.com across the next 4 days if none exist yet
+      const existingSlots = await Slot.find({ doctor: testDoctor._id }).sort({
+        date: 1,
+      });
+
+      const todayUtc = getTodayUtcMidnight();
+      const dayMs = 24 * 60 * 60 * 1000;
+      let seededSlots = existingSlots;
+
+      if (existingSlots.length === 0) {
+        const sampleSlotDefs: Array<{
+          dayOffset: number;
+          startTime: string;
+          endTime: string;
+          fee: number;
+          mode: SlotMode;
+        }> = [
+          {
+            dayOffset: 1,
+            startTime: "09:30 AM",
+            endTime: "10:00 AM",
+            fee: testDoctor.consultationFee ?? 800,
+            mode: "Online",
+          },
+          {
+            dayOffset: 2,
+            startTime: "03:00 PM",
+            endTime: "03:30 PM",
+            fee: testDoctor.consultationFee ?? 800,
+            mode: "In-Person",
+          },
+          {
+            dayOffset: 3,
+            startTime: "10:00 AM",
+            endTime: "10:30 AM",
+            fee: testDoctor.consultationFee ?? 800,
+            mode: "In-Person",
+          },
+          {
+            dayOffset: 4,
+            startTime: "04:00 PM",
+            endTime: "04:30 PM",
+            fee: testDoctor.consultationFee ?? 800,
+            mode: "Online",
+          },
+        ];
+
+        seededSlots = await Slot.insertMany(
+          sampleSlotDefs.map((def) => ({
+            doctor: testDoctor._id,
+            date: new Date(todayUtc.getTime() + def.dayOffset * dayMs),
+            startTime: def.startTime,
+            endTime: def.endTime,
+            fee: def.fee,
+            mode: def.mode,
+            isBooked: false,
+          }))
+        );
+
+        console.log(
+          `[SafeCare Seed] Created ${seededSlots.length} sample slots for doctor@safecare.com`
+        );
+      } else {
+        console.log(
+          `[SafeCare Seed] Skipped sample slots: doctor@safecare.com already has ${existingSlots.length} slot(s)`
+        );
+      }
+
+      const targetSlot =
+        seededSlots.find((s) => s.startTime === "10:00 AM") ?? seededSlots[0];
+
+      const existingAppointment = await Appointment.findOne({
         patient: testPatient._id,
+        doctor: testDoctor._id,
       });
 
       if (!existingAppointment) {
-        const futureDate = new Date();
-        futureDate.setDate(futureDate.getDate() + 3);
-        futureDate.setHours(10, 0, 0, 0);
+        const apptDate =
+          targetSlot?.date ?? new Date(todayUtc.getTime() + 3 * dayMs);
 
         await Appointment.create({
           patient: testPatient._id,
           doctor: testDoctor._id,
-          date: futureDate,
-          slotTime: "10:00 AM",
+          ...(targetSlot ? { slot: targetSlot._id } : {}),
+          date: apptDate,
+          slotTime: targetSlot?.startTime ?? "10:00 AM",
           status: "Confirmed",
           paymentStatus: "Unpaid",
           consultationFee: testDoctor.consultationFee ?? 800,
         });
 
+        if (targetSlot && !targetSlot.isBooked) {
+          targetSlot.isBooked = true;
+          await targetSlot.save();
+        }
+
         console.log(
           "[SafeCare Seed] Created sample Confirmed appointment for patient@safecare.com with doctor@safecare.com"
         );
       } else {
-        console.log(
-          "[SafeCare Seed] Skipped sample appointment: patient@safecare.com already has appointment(s)"
-        );
+        if (targetSlot && !existingAppointment.slot) {
+          existingAppointment.slot = targetSlot._id as mongoose.Types.ObjectId;
+          existingAppointment.date = targetSlot.date;
+          existingAppointment.slotTime = targetSlot.startTime;
+          await existingAppointment.save();
+
+          if (!targetSlot.isBooked) {
+            targetSlot.isBooked = true;
+            await targetSlot.save();
+          }
+
+          console.log(
+            "[SafeCare Seed] Linked existing sample appointment to seeded slot"
+          );
+        } else {
+          console.log(
+            "[SafeCare Seed] Skipped sample appointment: patient@safecare.com already has appointment(s)"
+          );
+        }
       }
     }
 
