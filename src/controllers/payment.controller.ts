@@ -180,7 +180,7 @@ export const initiatePayment = async (
     }
 
     if (String(appointment.patient) !== String(req.user._id)) {
-      sendError(res, 403, "Forbidden. You can only pay for your own appointments.");
+      sendError(res, 404, "Appointment not found.");
       return;
     }
 

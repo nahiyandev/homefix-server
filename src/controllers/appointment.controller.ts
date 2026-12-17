@@ -239,7 +239,7 @@ export const cancelMyAppointment = async (
     }
 
     if (String(appointment.patient) !== String(req.user._id)) {
-      sendError(res, 403, "Forbidden. You can only cancel your own appointments.");
+      sendError(res, 404, "Appointment not found.");
       return;
     }
 
@@ -397,7 +397,7 @@ export const updateAppointmentStatus = async (
     }
 
     if (String(appointment.doctor) !== String(req.user._id)) {
-      sendError(res, 403, "Forbidden. You can only update your own appointments.");
+      sendError(res, 404, "Appointment not found.");
       return;
     }
 
@@ -488,7 +488,7 @@ export const createAppointmentPrescription = async (
     }
 
     if (String(appointment.doctor) !== String(req.user._id)) {
-      sendError(res, 403, "Forbidden. You can only write prescriptions for your own appointments.");
+      sendError(res, 404, "Appointment not found.");
       return;
     }
 
@@ -733,7 +733,7 @@ export const getAppointmentById = async (
       req.user.role === "admin";
 
     if (!isOwner) {
-      sendError(res, 403, "Forbidden. You do not have access to this appointment.");
+      sendError(res, 404, "Appointment not found.");
       return;
     }
 

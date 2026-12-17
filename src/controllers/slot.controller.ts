@@ -235,7 +235,7 @@ export const updateSlot = async (
     }
 
     if (String(slot.doctor) !== String(req.user._id)) {
-      sendError(res, 403, "Forbidden. You can only edit your own slots.");
+      sendError(res, 404, "Slot not found.");
       return;
     }
 
@@ -316,7 +316,7 @@ export const deleteSlot = async (
     }
 
     if (String(slot.doctor) !== String(req.user._id)) {
-      sendError(res, 403, "Forbidden. You can only delete your own slots.");
+      sendError(res, 404, "Slot not found.");
       return;
     }
 

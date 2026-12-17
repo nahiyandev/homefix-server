@@ -57,7 +57,7 @@ export const downloadPaymentInvoice = async (
     const ownerId = patientObj ? String(patientObj._id) : String(appointment.patient);
 
     if (ownerId !== String(req.user._id)) {
-      sendError(res, 403, "Forbidden. You can only download invoices for your own appointments.");
+      sendError(res, 404, "Appointment not found.");
       return;
     }
 
