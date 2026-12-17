@@ -2,6 +2,10 @@ import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import { User, type IUser } from "../models/user.model";
 import { Wishlist } from "../models/wishlist.model";
+import {
+  getDoctorRatingStatsMap,
+  getSingleDoctorRatingStats,
+} from "../utils/ratings";
 
 export const getMyWishlist = async (
   req: Request,
@@ -20,7 +24,7 @@ export const getMyWishlist = async (
       .sort({ createdAt: -1 })
       .populate("doctor");
 
-    const doctors = entries
+    const validDocs = entries
       .map((entry) => entry.doctor as unknown as IUser | null)
       .filter(
         (doc): doc is IUser =>
@@ -28,8 +32,15 @@ export const getMyWishlist = async (
           doc.role === "operator" &&
           Boolean(doc.isVerified) &&
           !doc.isSuspended
-      )
-      .map((doc) => doc.toPublicDoctor());
+      );
+
+    const ratingMap = await getDoctorRatingStatsMap(
+      validDocs.map((d) => d._id as mongoose.Types.ObjectId)
+    );
+
+    const doctors = validDocs.map((doc) =>
+      doc.toPublicDoctor(ratingMap.get(String(doc._id)))
+    );
 
     res.status(200).json({
       status: "ok",
@@ -87,11 +98,15 @@ export const addToWishlist = async (
       doctor: doctor._id,
     });
 
+    const ratingStats = await getSingleDoctorRatingStats(
+      doctor._id as mongoose.Types.ObjectId
+    );
+
     if (existing) {
       res.status(200).json({
         status: "ok",
         message: "Specialist is already in your wishlist.",
-        doctor: doctor.toPublicDoctor(),
+        doctor: doctor.toPublicDoctor(ratingStats),
       });
       return;
     }
@@ -104,7 +119,7 @@ export const addToWishlist = async (
     res.status(201).json({
       status: "ok",
       message: "Specialist saved to your wishlist.",
-      doctor: doctor.toPublicDoctor(),
+      doctor: doctor.toPublicDoctor(ratingStats),
     });
   } catch (error) {
     if (

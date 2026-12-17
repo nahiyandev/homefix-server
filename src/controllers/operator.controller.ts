@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import { Appointment } from "../models/appointment.model";
+import { getSingleDoctorRatingStats } from "../utils/ratings";
 
 interface OperatorSummaryAgg {
   totalAppointments: number;
@@ -44,7 +45,7 @@ export const getOperatorAnalytics = async (
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0)
     );
 
-    const [summaryRows, dailyRows, monthlyRows] = await Promise.all([
+    const [summaryRows, dailyRows, monthlyRows, ratingStats] = await Promise.all([
       Appointment.aggregate<OperatorSummaryAgg>([
         { $match: { doctor: doctorId } },
         {
@@ -147,6 +148,7 @@ export const getOperatorAnalytics = async (
         },
         { $sort: { _id: -1 } },
       ]),
+      getSingleDoctorRatingStats(doctorId),
     ]);
 
     const summary = summaryRows[0] ?? {
@@ -176,7 +178,8 @@ export const getOperatorAnalytics = async (
         },
         totalRevenue: summary.totalRevenue,
         monthlyRevenue: summary.monthlyRevenue,
-        averageRating: typeof req.user.rating === "number" ? req.user.rating : 0,
+        averageRating: ratingStats.averageRating,
+        reviewCount: ratingStats.reviewCount,
         totalPatients: summary.totalPatients,
         dailyBreakdown: dailyRows.map((row) => ({
           date: row._id,

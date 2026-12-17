@@ -1,9 +1,11 @@
 import type { Request, Response } from "express";
+import mongoose from "mongoose";
 import { User } from "../models/user.model";
 import {
   generateHealthGuidance,
   type ChatHistoryItem,
 } from "../services/gemini.service";
+import { getDoctorRatingStatsMap } from "../utils/ratings";
 
 const escapeRegex = (value: string): string => {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -83,14 +85,20 @@ export const getAiSpecialists = async (
       filter.department = new RegExp(`^${escapeRegex(specialty)}$`, "i");
     }
 
-    const docs = await User.find(filter)
-      .sort({ rating: -1, totalReviews: -1, name: 1 })
-      .limit(6);
+    const docs = await User.find(filter).sort({ name: 1 }).limit(6);
+
+    const ratingMap = await getDoctorRatingStatsMap(
+      docs.map((d) => d._id as mongoose.Types.ObjectId)
+    );
+
+    const formatted = docs
+      .map((doc) => doc.toPublicDoctor(ratingMap.get(String(doc._id))))
+      .sort((a, b) => (b.averageRating ?? -1) - (a.averageRating ?? -1));
 
     res.status(200).json({
       status: "ok",
       specialty: specialty || "All",
-      doctors: docs.map((doc) => doc.toPublicDoctor()),
+      doctors: formatted,
     });
   } catch {
     res.status(500).json({

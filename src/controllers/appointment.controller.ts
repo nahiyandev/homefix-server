@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import { Appointment } from "../models/appointment.model";
 import { Prescription, type IPrescription } from "../models/prescription.model";
+import { Review } from "../models/review.model";
 import { Slot } from "../models/slot.model";
 import { User } from "../models/user.model";
 import {
@@ -175,13 +176,24 @@ export const getMyAppointments = async (
       .sort({ createdAt: -1 })
       .populate("doctor", DOCTOR_PUBLIC_SELECT);
 
+    const apptIds = appointments.map((a) => a._id);
+    const existingReviews =
+      apptIds.length > 0
+        ? await Review.find({
+            patient: req.user._id,
+            appointment: { $in: apptIds },
+          }).select("appointment")
+        : [];
+    const reviewedSet = new Set(existingReviews.map((r) => String(r.appointment)));
+
     res.status(200).json({
       status: "ok",
-      appointments: appointments.map((item) =>
-        formatAppointment(
+      appointments: appointments.map((item) => ({
+        ...formatAppointment(
           item as unknown as Parameters<typeof formatAppointment>[0]
-        )
-      ),
+        ),
+        hasReviewed: reviewedSet.has(String(item._id)),
+      })),
     });
   } catch {
     res.status(500).json({

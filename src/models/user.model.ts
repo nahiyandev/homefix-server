@@ -20,9 +20,12 @@ export interface PublicUser {
   isVerified?: boolean;
   rejectionReason?: string;
   isSuspended: boolean;
-  rating?: number;
-  totalReviews?: number;
   createdAt: Date;
+}
+
+export interface ComputedDoctorRating {
+  averageRating: number | null;
+  reviewCount: number;
 }
 
 export interface PublicDoctor {
@@ -36,8 +39,8 @@ export interface PublicDoctor {
   location?: string;
   licenseNumber?: string;
   isVerified: boolean;
-  rating: number;
-  totalReviews: number;
+  averageRating: number | null;
+  reviewCount: number;
   createdAt: Date;
 }
 
@@ -57,12 +60,10 @@ export interface IUser extends Document {
   isVerified?: boolean;
   rejectionReason?: string;
   isSuspended: boolean;
-  rating?: number;
-  totalReviews?: number;
   createdAt: Date;
   comparePassword(candidatePassword: string): Promise<boolean>;
   toPublicUser(): PublicUser;
-  toPublicDoctor(): PublicDoctor;
+  toPublicDoctor(ratingStats?: ComputedDoctorRating): PublicDoctor;
 }
 
 const SALT_ROUNDS = 10;
@@ -145,17 +146,6 @@ const userSchema = new Schema<IUser>(
       type: Boolean,
       default: false,
     },
-    rating: {
-      type: Number,
-      min: 0,
-      max: 5,
-      default: undefined,
-    },
-    totalReviews: {
-      type: Number,
-      min: 0,
-      default: undefined,
-    },
     createdAt: {
       type: Date,
       default: Date.now,
@@ -187,12 +177,6 @@ userSchema.pre("save", async function prepareUserDocument() {
     if (this.isVerified === undefined) {
       this.isVerified = false;
     }
-    if (this.rating === undefined) {
-      this.rating = 0;
-    }
-    if (this.totalReviews === undefined) {
-      this.totalReviews = 0;
-    }
   } else {
     this.department = undefined;
     this.clinic = undefined;
@@ -200,8 +184,6 @@ userSchema.pre("save", async function prepareUserDocument() {
     this.location = undefined;
     this.licenseNumber = undefined;
     this.isVerified = undefined;
-    this.rating = undefined;
-    this.totalReviews = undefined;
   }
 
   if (!this.isModified("password")) {
@@ -241,21 +223,20 @@ userSchema.methods.toPublicUser = function toPublicUser(): PublicUser {
     if (this.licenseNumber) result.licenseNumber = this.licenseNumber;
     result.isVerified = Boolean(this.isVerified);
     if (this.rejectionReason) result.rejectionReason = this.rejectionReason;
-    result.rating = typeof this.rating === "number" ? this.rating : 0;
-    result.totalReviews =
-      typeof this.totalReviews === "number" ? this.totalReviews : 0;
   }
 
   return result;
 };
 
-userSchema.methods.toPublicDoctor = function toPublicDoctor(): PublicDoctor {
+userSchema.methods.toPublicDoctor = function toPublicDoctor(
+  ratingStats?: ComputedDoctorRating
+): PublicDoctor {
   const result: PublicDoctor = {
     id: String(this._id),
     name: this.name,
     isVerified: Boolean(this.isVerified),
-    rating: typeof this.rating === "number" ? this.rating : 0,
-    totalReviews: typeof this.totalReviews === "number" ? this.totalReviews : 0,
+    averageRating: ratingStats ? ratingStats.averageRating : null,
+    reviewCount: ratingStats ? ratingStats.reviewCount : 0,
     createdAt: this.createdAt,
   };
 

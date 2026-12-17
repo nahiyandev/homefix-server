@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { Appointment } from "../models/appointment.model";
 import { Slot } from "../models/slot.model";
 import { User } from "../models/user.model";
+import { getSingleDoctorRatingStats } from "../utils/ratings";
 import {
   getTodayUtcMidnight,
   getUtcDayRange,
@@ -17,6 +18,80 @@ const escapeRegex = (value: string): string => {
 const getQueryString = (value: unknown): string => {
   return typeof value === "string" ? value.trim() : "";
 };
+
+interface AggregatedDoctorRow {
+  _id: mongoose.Types.ObjectId;
+  name: string;
+  profileImage?: string;
+  bio?: string;
+  department?: string;
+  clinic?: string;
+  consultationFee?: number;
+  location?: string;
+  licenseNumber?: string;
+  isVerified?: boolean;
+  createdAt: Date;
+  averageRating: number | null;
+  reviewCount: number;
+}
+
+const formatAggregatedDoctor = (doc: AggregatedDoctorRow) => ({
+  id: String(doc._id),
+  name: doc.name,
+  ...(doc.profileImage ? { profileImage: doc.profileImage } : {}),
+  ...(doc.bio ? { bio: doc.bio } : {}),
+  ...(doc.department ? { department: doc.department } : {}),
+  ...(doc.clinic ? { clinic: doc.clinic } : {}),
+  ...(typeof doc.consultationFee === "number"
+    ? { consultationFee: doc.consultationFee }
+    : {}),
+  ...(doc.location ? { location: doc.location } : {}),
+  ...(doc.licenseNumber ? { licenseNumber: doc.licenseNumber } : {}),
+  isVerified: Boolean(doc.isVerified),
+  averageRating:
+    typeof doc.averageRating === "number"
+      ? Math.round(doc.averageRating * 10) / 10
+      : null,
+  reviewCount: typeof doc.reviewCount === "number" ? doc.reviewCount : 0,
+  createdAt: doc.createdAt,
+});
+
+const buildRatingLookupStages = () => [
+  {
+    $lookup: {
+      from: "reviews",
+      localField: "_id",
+      foreignField: "doctor",
+      as: "_reviews",
+    },
+  },
+  {
+    $addFields: {
+      reviewCount: { $size: "$_reviews" },
+      averageRating: {
+        $cond: [
+          { $gt: [{ $size: "$_reviews" }, 0] },
+          { $avg: "$_reviews.rating" },
+          null,
+        ],
+      },
+      _sortRating: {
+        $cond: [
+          { $gt: [{ $size: "$_reviews" }, 0] },
+          { $avg: "$_reviews.rating" },
+          -1,
+        ],
+      },
+    },
+  },
+  {
+    $project: {
+      password: 0,
+      email: 0,
+      _reviews: 0,
+    },
+  },
+];
 
 export const getDoctors = async (
   req: Request,
@@ -83,19 +158,25 @@ export const getDoctors = async (
     let sortSpec: Record<string, 1 | -1>;
     switch (sortParam) {
       case "fee-asc":
-        sortSpec = { consultationFee: 1, rating: -1, name: 1 };
+        sortSpec = { consultationFee: 1, _sortRating: -1, name: 1 };
         break;
       case "fee-desc":
-        sortSpec = { consultationFee: -1, rating: -1, name: 1 };
+        sortSpec = { consultationFee: -1, _sortRating: -1, name: 1 };
         break;
       case "rating-desc":
       default:
-        sortSpec = { rating: -1, totalReviews: -1, name: 1 };
+        sortSpec = { _sortRating: -1, reviewCount: -1, name: 1 };
         break;
     }
 
     const [docs, total] = await Promise.all([
-      User.find(filter).sort(sortSpec).skip(skip).limit(limit),
+      User.aggregate<AggregatedDoctorRow>([
+        { $match: filter },
+        ...buildRatingLookupStages(),
+        { $sort: sortSpec },
+        { $skip: skip },
+        { $limit: limit },
+      ]),
       User.countDocuments(filter),
     ]);
 
@@ -103,7 +184,7 @@ export const getDoctors = async (
 
     res.status(200).json({
       status: "ok",
-      doctors: docs.map((doc) => doc.toPublicDoctor()),
+      doctors: docs.map(formatAggregatedDoctor),
       total,
       page,
       limit,
@@ -128,43 +209,63 @@ export const getFeaturedDoctors = async (
       isSuspended: { $ne: true },
     };
 
-    const [docs, verifiedDoctors, distinctDepartments, reviewTotals] =
-      await Promise.all([
-        User.find(verifiedFilter)
-          .sort({ rating: -1, totalReviews: -1, name: 1 })
-          .limit(6),
-        User.countDocuments(verifiedFilter),
-        User.distinct("department", verifiedFilter),
-        User.aggregate<{ totalReviews: number }>([
-          { $match: verifiedFilter },
-          {
-            $group: {
-              _id: null,
-              totalReviews: { $sum: { $ifNull: ["$totalReviews", 0] } },
-            },
-          },
-        ]),
-      ]);
-
-    const departmentsCount = distinctDepartments.filter(
-      (dept): dept is string => typeof dept === "string" && dept.trim().length > 0
-    ).length;
-
-    const totalReviews = reviewTotals[0]?.totalReviews ?? 0;
+    const docs = await User.aggregate<AggregatedDoctorRow>([
+      { $match: verifiedFilter },
+      ...buildRatingLookupStages(),
+      { $sort: { _sortRating: -1, reviewCount: -1, createdAt: -1, name: 1 } },
+      { $limit: 6 },
+    ]);
 
     res.status(200).json({
       status: "ok",
-      doctors: docs.map((doc) => doc.toPublicDoctor()),
-      stats: {
-        verifiedDoctors,
-        departmentsCount,
-        totalReviews,
-      },
+      doctors: docs.map(formatAggregatedDoctor),
     });
   } catch {
     res.status(500).json({
       status: "error",
       message: "Failed to load featured specialists.",
+    });
+  }
+};
+
+export const getDepartments = async (
+  _req: Request,
+  res: Response
+): Promise<void> => {
+  try {
+    const rows = await User.aggregate<{ name: string; doctorCount: number }>([
+      {
+        $match: {
+          role: "operator",
+          isVerified: true,
+          isSuspended: { $ne: true },
+          department: { $exists: true, $nin: [null, ""] },
+        },
+      },
+      {
+        $group: {
+          _id: "$department",
+          doctorCount: { $sum: 1 },
+        },
+      },
+      { $sort: { _id: 1 } },
+      {
+        $project: {
+          _id: 0,
+          name: "$_id",
+          doctorCount: 1,
+        },
+      },
+    ]);
+
+    res.status(200).json({
+      status: "ok",
+      departments: rows,
+    });
+  } catch {
+    res.status(500).json({
+      status: "error",
+      message: "Failed to load departments.",
     });
   }
 };
@@ -199,9 +300,13 @@ export const getDoctorById = async (
       return;
     }
 
+    const ratingStats = await getSingleDoctorRatingStats(
+      doctor._id as mongoose.Types.ObjectId
+    );
+
     res.status(200).json({
       status: "ok",
-      doctor: doctor.toPublicDoctor(),
+      doctor: doctor.toPublicDoctor(ratingStats),
     });
   } catch {
     res.status(500).json({
@@ -244,7 +349,6 @@ export const getDoctorPublicSlots = async (
     const todayUtc = getTodayUtcMidnight();
     const dateParam = getQueryString(req.query.date);
 
-    // Always compute upcoming dates on which this doctor has slots
     const allUpcomingSlots = await Slot.find({
       doctor: doctor._id,
       date: { $gte: todayUtc },
