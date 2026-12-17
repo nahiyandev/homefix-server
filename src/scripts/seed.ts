@@ -298,7 +298,7 @@ const seedUsers = async (): Promise<void> => {
           ...(targetSlot ? { slot: targetSlot._id } : {}),
           date: apptDate,
           slotTime: targetSlot?.startTime ?? "10:00 AM",
-          status: "Confirmed",
+          status: "Pending",
           paymentStatus: "Unpaid",
           consultationFee: testDoctor.consultationFee ?? 800,
         });
@@ -309,26 +309,39 @@ const seedUsers = async (): Promise<void> => {
         }
 
         console.log(
-          "[SafeCare Seed] Created sample Confirmed appointment for patient@safecare.com with doctor@safecare.com"
+          "[SafeCare Seed] Created sample Pending + Unpaid appointment for patient@safecare.com with doctor@safecare.com"
         );
       } else {
+        let updatedExisting = false;
+
         if (targetSlot && !existingAppointment.slot) {
           existingAppointment.slot = targetSlot._id as mongoose.Types.ObjectId;
           existingAppointment.date = targetSlot.date;
           existingAppointment.slotTime = targetSlot.startTime;
-          await existingAppointment.save();
+          updatedExisting = true;
 
           if (!targetSlot.isBooked) {
             targetSlot.isBooked = true;
             await targetSlot.save();
           }
+        }
 
+        if (
+          existingAppointment.status === "Confirmed" &&
+          existingAppointment.paymentStatus !== "Paid"
+        ) {
+          existingAppointment.status = "Pending";
+          updatedExisting = true;
+        }
+
+        if (updatedExisting) {
+          await existingAppointment.save();
           console.log(
-            "[SafeCare Seed] Linked existing sample appointment to seeded slot"
+            "[SafeCare Seed] Normalized existing sample appointment to Pending + Unpaid"
           );
         } else {
           console.log(
-            "[SafeCare Seed] Skipped sample appointment: patient@safecare.com already has appointment(s)"
+            "[SafeCare Seed] Skipped sample appointment: patient@safecare.com already has valid appointment(s)"
           );
         }
       }
