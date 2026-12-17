@@ -19,8 +19,6 @@ interface SeedAccount {
   location?: string;
   licenseNumber?: string;
   isVerified?: boolean;
-  rating?: number;
-  totalReviews?: number;
 }
 
 const SEED_ACCOUNTS: SeedAccount[] = [
@@ -45,8 +43,6 @@ const SEED_ACCOUNTS: SeedAccount[] = [
     bio: "Senior interventional cardiologist with over 12 years of experience managing hypertension, coronary artery disease, and preventive heart care.",
     licenseNumber: "BMDC-A-48210",
     isVerified: true,
-    rating: 4.8,
-    totalReviews: 24,
   },
   {
     name: "SafeCare Patient",
@@ -71,8 +67,6 @@ const SEED_ACCOUNTS: SeedAccount[] = [
     bio: "Consultant neurologist specializing in migraine management, stroke rehabilitation, epilepsy, and nerve conduction diagnostics.",
     licenseNumber: "BMDC-A-51904",
     isVerified: true,
-    rating: 4.9,
-    totalReviews: 31,
   },
   {
     name: "Dr. Mahmudul Hasan",
@@ -89,8 +83,6 @@ const SEED_ACCOUNTS: SeedAccount[] = [
     bio: "Pediatrician focused on newborn nutrition, childhood immunization schedules, and respiratory care for infants and school-age children.",
     licenseNumber: "BMDC-A-43782",
     isVerified: true,
-    rating: 4.7,
-    totalReviews: 19,
   },
   {
     name: "Dr. Nusrat Jahan",
@@ -107,8 +99,6 @@ const SEED_ACCOUNTS: SeedAccount[] = [
     bio: "Board-certified dermatologist treating chronic eczema, acne, hair disorders, and evidence-based clinical skincare.",
     licenseNumber: "BMDC-A-55129",
     isVerified: true,
-    rating: 4.8,
-    totalReviews: 27,
   },
   {
     name: "Dr. Kamrul Ahsan",
@@ -125,8 +115,6 @@ const SEED_ACCOUNTS: SeedAccount[] = [
     bio: "Orthopedic and sports injury specialist experienced in joint pain rehabilitation, spine care, and minimally invasive recovery plans.",
     licenseNumber: "BMDC-A-39411",
     isVerified: true,
-    rating: 4.6,
-    totalReviews: 15,
   },
   {
     name: "Dr. Sadia Afrin",
@@ -143,8 +131,6 @@ const SEED_ACCOUNTS: SeedAccount[] = [
     bio: "Internal medicine physician providing primary care, diabetes and thyroid management, preventive screenings, and telehealth follow-ups.",
     licenseNumber: "BMDC-A-60218",
     isVerified: true,
-    rating: 4.9,
-    totalReviews: 42,
   },
   // Two unverified operators pending admin verification
   {
@@ -160,8 +146,6 @@ const SEED_ACCOUNTS: SeedAccount[] = [
     bio: "Orthopedic consultant specializing in fracture management, arthroscopy, and sports injury recovery across Dhaka.",
     licenseNumber: "BMDC-A-71422",
     isVerified: false,
-    rating: 0,
-    totalReviews: 0,
   },
   {
     name: "Dr. Tasnim Chowdhury",
@@ -176,8 +160,6 @@ const SEED_ACCOUNTS: SeedAccount[] = [
     bio: "Clinical dermatologist focused on allergy testing, pediatric skin conditions, and dermatological diagnostics.",
     licenseNumber: "BMDC-A-72895",
     isVerified: false,
-    rating: 0,
-    totalReviews: 0,
   },
 ];
 
@@ -204,8 +186,6 @@ const seedUsers = async (): Promise<void> => {
           existing.location = account.location;
           existing.licenseNumber = account.licenseNumber;
           existing.isVerified = account.isVerified;
-          existing.rating = account.rating;
-          existing.totalReviews = account.totalReviews;
           await existing.save();
           console.log(
             `[SafeCare Seed] Updated verified specialist profile: ${account.email}`
