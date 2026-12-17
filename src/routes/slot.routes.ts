@@ -1,0 +1,17 @@
+import { Router } from "express";
+import {
+  createSlot,
+  deleteSlot,
+  getMySlots,
+  updateSlot,
+} from "../controllers/slot.controller";
+import { authenticate, requireRole } from "../middleware/auth.middleware";
+
+const slotRouter = Router();
+
+slotRouter.get("/mine", authenticate, requireRole("operator"), getMySlots);
+slotRouter.post("/", authenticate, requireRole("operator"), createSlot);
+slotRouter.patch("/:id", authenticate, requireRole("operator"), updateSlot);
+slotRouter.delete("/:id", authenticate, requireRole("operator"), deleteSlot);
+
+export default slotRouter;
