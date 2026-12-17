@@ -5,6 +5,7 @@ export type TransactionStatus = (typeof TRANSACTION_STATUSES)[number];
 
 export interface ITransaction extends Document {
   patient: mongoose.Types.ObjectId;
+  doctor?: mongoose.Types.ObjectId;
   appointment?: mongoose.Types.ObjectId;
   amount: number;
   method: string;
@@ -19,6 +20,11 @@ const transactionSchema = new Schema<ITransaction>(
       type: Schema.Types.ObjectId,
       ref: "User",
       required: [true, "Patient is required"],
+    },
+    doctor: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      default: undefined,
     },
     appointment: {
       type: Schema.Types.ObjectId,

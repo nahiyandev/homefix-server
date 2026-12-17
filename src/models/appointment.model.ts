@@ -8,7 +8,12 @@ export const APPOINTMENT_STATUSES = [
 ] as const;
 export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number];
 
-export const PAYMENT_STATUSES = ["Paid", "Unpaid"] as const;
+export const PAYMENT_STATUSES = [
+  "Paid",
+  "Unpaid",
+  "Failed",
+  "Cancelled",
+] as const;
 export type AppointmentPaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
 export interface IAppointment extends Document {
@@ -17,6 +22,7 @@ export interface IAppointment extends Document {
   slot?: mongoose.Types.ObjectId;
   date: Date;
   slotTime: string;
+  reason?: string;
   status: AppointmentStatus;
   paymentStatus: AppointmentPaymentStatus;
   transactionId?: string;
@@ -49,6 +55,11 @@ const appointmentSchema = new Schema<IAppointment>(
       type: String,
       required: [true, "Slot time is required"],
       trim: true,
+    },
+    reason: {
+      type: String,
+      trim: true,
+      default: undefined,
     },
     status: {
       type: String,
@@ -90,6 +101,18 @@ const appointmentSchema = new Schema<IAppointment>(
         delete ret._id;
         return ret;
       },
+    },
+  }
+);
+
+// Atomic DB-level guard preventing double-booked Confirmed appointments for the same doctor + date + slot
+appointmentSchema.index(
+  { doctor: 1, date: 1, slot: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      status: "Confirmed",
+      slot: { $exists: true },
     },
   }
 );
