@@ -417,6 +417,14 @@ export const updateAppointmentStatus = async (
       return;
     }
 
+    if (nextStatus === "Confirmed" && appointment.paymentStatus !== "Paid") {
+      res.status(400).json({
+        status: "error",
+        message: "Appointment must be paid before it can be confirmed.",
+      });
+      return;
+    }
+
     appointment.status = nextStatus;
     await appointment.save();
     await appointment.populate("patient", PATIENT_PUBLIC_SELECT);
