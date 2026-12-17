@@ -110,8 +110,9 @@ Avatar uploads (`POST /api/upload/avatar`) accept multipart form data under the 
 | Method | Endpoint                | Access | Description                                                                                                          |
 | ------ | ----------------------- | ------ | -------------------------------------------------------------------------------------------------------------------- |
 | `GET`  | `/api/doctors`          | Public | Verified specialists with `department`, `minFee`, `maxFee`, `location`, `search`, `sort` (`fee-asc`, `fee-desc`, `rating-desc`), and server-side `page`/`limit` pagination + `total` count |
-| `GET`  | `/api/doctors/featured` | Public | Top-rated verified specialists (limit 6) and live platform metrics (`verifiedDoctors`, `departmentsCount`, `totalReviews`) |
-| `GET`  | `/api/doctors/:id`      | Public | Public profile of one verified specialist (excludes password and email)                                               |
+| `GET`  | `/api/doctors/featured`  | Public | Top-rated verified specialists (limit 6) and live platform metrics (`verifiedDoctors`, `departmentsCount`, `totalReviews`) |
+| `GET`  | `/api/doctors/:id/slots` | Public | Verified specialist's available/booked consultation slots (`?date=YYYY-MM-DD`) plus `availableDates` list                  |
+| `GET`  | `/api/doctors/:id`       | Public | Public profile of one verified specialist (excludes password and email)                                                    |
 
 ### Profile & Uploads
 
@@ -120,13 +121,25 @@ Avatar uploads (`POST /api/upload/avatar`) accept multipart form data under the 
 | `PUT`  | `/api/users/profile` | Authenticated | Update name, bio, phone, and profileImage URL (operators can also update department, clinic, fee, location, licenseNumber) |
 | `POST` | `/api/upload/avatar` | Authenticated | Upload an avatar image (max 2 MB, image files only) to ImgBB and return the hosted URL                    |
 
-### Patient Appointments & Payments
+### Patient Appointments, Booking & SSLCommerz Payments
 
-| Method  | Endpoint                        | Access             | Description                                                                                                                      |
-| ------- | ------------------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| Method  | Endpoint                        | Access              | Description                                                                                                                          |
+| ------- | ------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST`  | `/api/appointments`             | Patient (`patient`) | Atomically reserve a verified doctor's slot and create a `Pending` / `Unpaid` appointment (`409` if slot is already booked)          |
 | `GET`   | `/api/appointments/mine`        | Patient (`patient`) | List the logged-in patient's own appointments (newest first) with public doctor details; supports `?status=upcoming|completed|cancelled` |
-| `PATCH` | `/api/appointments/:id/cancel`  | Patient (`patient`) | Cancel the patient's own `Pending` or `Confirmed` appointment (returns `403` for another user's appointment, `400` if already `Completed` or `Cancelled`) |
-| `GET`   | `/api/payments/mine`            | Patient (`patient`) | List the logged-in patient's own payment transactions (newest first) with amount, method, transaction ID, status, and date       |
+| `GET`   | `/api/appointments/:id`         | Authenticated       | Read one appointment's live status and doctor details (owner patient, assigned doctor, or admin only)                                |
+| `PATCH` | `/api/appointments/:id/cancel`  | Patient (`patient`) | Cancel own `Pending` or `Confirmed` appointment and release its slot (`403` for another user's appointment, `400` if Completed/Cancelled) |
+| `GET`   | `/api/payments/mine`            | Patient (`patient`) | List the logged-in patient's own payment transactions (newest first) with amount, method, transaction ID, status, and date           |
+| `POST`  | `/api/payments/initiate`        | Patient (`patient`) | Start an SSLCommerz sandbox session for an unpaid appointment, persist `tran_id`, and return `GatewayPageURL` (`400` if already Paid) |
+| `POST`  | `/api/payments/success`         | SSLCommerz Gateway  | Validates payment with SSLCommerz Validation API, sets appointment `Confirmed` + `Paid`, creates `Transaction`, redirects to client  |
+| `POST`  | `/api/payments/fail`            | SSLCommerz Gateway  | Marks appointment `paymentStatus: Failed` (keeps `Pending`), releases slot, creates no Transaction, redirects to client              |
+| `POST`  | `/api/payments/cancel`          | SSLCommerz Gateway  | Marks appointment `paymentStatus: Cancelled` (keeps `Pending`), releases slot, creates no Transaction, redirects to client           |
+| `POST`  | `/api/payments/ipn`             | SSLCommerz IPN      | Idempotent server-to-server validation callback — validates via SSLCommerz API and confirms payment once (no-op if already Paid)     |
+
+## Atomic Double-Booking Prevention & SSLCommerz Sandbox Setup
+
+- **Atomic Slot Guard:** `POST /api/appointments` atomically claims the slot via `Slot.findOneAndUpdate({ _id, doctor, isBooked: false }, { $set: { isBooked: true } })`, and the `Appointment` collection enforces a **partial unique index** on `{ doctor: 1, date: 1, slot: 1 }` where `status: "Confirmed"`. Even under concurrent requests, a second booking for the same slot is rejected with `409 Conflict`.
+- **SSLCommerz Sandbox Flow:** Configure `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SERVER_URL`, and `CLIENT_URL` in your local `.env` (never commit secrets). Callbacks never trust gateway POST payloads alone — every confirmation validates `val_id` against the SSLCommerz Validation API before marking an appointment `Confirmed` + `Paid` and recording the `Transaction`.
 
 ### Operator (Doctor) Slots, Appointments, Prescriptions & Analytics
 
