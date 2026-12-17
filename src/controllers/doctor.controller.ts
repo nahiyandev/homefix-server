@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { Appointment } from "../models/appointment.model";
 import { Slot } from "../models/slot.model";
 import { User } from "../models/user.model";
+import { buildPaginatedResponse, parsePagination } from "../utils/pagination";
 import { getSingleDoctorRatingStats } from "../utils/ratings";
 import {
   getTodayUtcMidnight,
@@ -105,14 +106,12 @@ export const getDoctors = async (
     const minFeeRaw = getQueryString(req.query.minFee);
     const maxFeeRaw = getQueryString(req.query.maxFee);
 
-    const parsedPage = Number.parseInt(getQueryString(req.query.page), 10);
-    const parsedLimit = Number.parseInt(getQueryString(req.query.limit), 10);
-    const page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
-    const limit =
-      Number.isFinite(parsedLimit) && parsedLimit > 0
-        ? Math.min(parsedLimit, 50)
-        : 6;
-    const skip = (page - 1) * limit;
+    const pagination = parsePagination(req.query);
+    if (!pagination.ok) {
+      res.status(400).json(pagination.error);
+      return;
+    }
+    const { page, pageSize, skip } = pagination;
 
     const filter: Record<string, unknown> = {
       role: "operator",
@@ -169,27 +168,27 @@ export const getDoctors = async (
         break;
     }
 
-    const [docs, total] = await Promise.all([
+    const [docs, totalItems] = await Promise.all([
       User.aggregate<AggregatedDoctorRow>([
         { $match: filter },
         ...buildRatingLookupStages(),
         { $sort: sortSpec },
         { $skip: skip },
-        { $limit: limit },
+        { $limit: pageSize },
       ]),
       User.countDocuments(filter),
     ]);
 
-    const totalPages = Math.max(1, Math.ceil(total / limit));
-
-    res.status(200).json({
-      status: "ok",
-      doctors: docs.map(formatAggregatedDoctor),
-      total,
-      page,
-      limit,
-      totalPages,
-    });
+    res
+      .status(200)
+      .json(
+        buildPaginatedResponse(
+          docs.map(formatAggregatedDoctor),
+          page,
+          pageSize,
+          totalItems
+        )
+      );
   } catch {
     res.status(500).json({
       status: "error",
