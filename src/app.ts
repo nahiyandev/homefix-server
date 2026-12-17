@@ -1,9 +1,11 @@
 import cors from "cors";
 import express from "express";
 import { env } from "./config/env";
+import appointmentRouter from "./routes/appointment.routes";
 import authRouter from "./routes/auth.routes";
 import doctorRouter from "./routes/doctor.routes";
 import healthRouter from "./routes/health.routes";
+import paymentRouter from "./routes/payment.routes";
 import uploadRouter from "./routes/upload.routes";
 import userRouter from "./routes/user.routes";
 
@@ -31,5 +33,7 @@ app.use("/api/auth", authRouter);
 app.use("/api/doctors", doctorRouter);
 app.use("/api/users", userRouter);
 app.use("/api/upload", uploadRouter);
+app.use("/api/appointments", appointmentRouter);
+app.use("/api/payments", paymentRouter);
 
 export default app;
