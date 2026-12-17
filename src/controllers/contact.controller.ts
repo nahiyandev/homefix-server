@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import { ContactMessage } from "../models/contact.model";
+import { buildPaginatedResponse, parsePagination } from "../utils/pagination";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -78,40 +79,36 @@ export const getAdminContacts = async (
   res: Response
 ): Promise<void> => {
   try {
-    const rawPage = Number(req.query.page);
-    const rawLimit = Number(req.query.limit);
-    const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
-    const limit =
-      Number.isFinite(rawLimit) && rawLimit >= 1
-        ? Math.min(Math.floor(rawLimit), 50)
-        : 12;
-    const skip = (page - 1) * limit;
+    const pagination = parsePagination(req.query);
+    if (!pagination.ok) {
+      res.status(400).json(pagination.error);
+      return;
+    }
+    const { page, pageSize, skip } = pagination;
 
-    const [contacts, total] = await Promise.all([
+    const [contacts, totalItems] = await Promise.all([
       ContactMessage.find({})
         .sort({ createdAt: -1 })
         .skip(skip)
-        .limit(limit),
+        .limit(pageSize),
       ContactMessage.countDocuments({}),
     ]);
 
-    const totalPages = Math.max(1, Math.ceil(total / limit));
-
-    res.status(200).json({
-      status: "ok",
-      contacts: contacts.map((item) => ({
-        id: String(item._id),
-        name: item.name,
-        email: item.email,
-        subject: item.subject,
-        message: item.message,
-        createdAt: item.createdAt,
-      })),
-      total,
-      page,
-      limit,
-      totalPages,
-    });
+    res.status(200).json(
+      buildPaginatedResponse(
+        contacts.map((item) => ({
+          id: String(item._id),
+          name: item.name,
+          email: item.email,
+          subject: item.subject,
+          message: item.message,
+          createdAt: item.createdAt,
+        })),
+        page,
+        pageSize,
+        totalItems
+      )
+    );
   } catch {
     res.status(500).json({
       status: "error",

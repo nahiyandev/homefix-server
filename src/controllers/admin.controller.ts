@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { Appointment } from "../models/appointment.model";
 import { Transaction } from "../models/transaction.model";
 import { USER_ROLES, User, type UserRole } from "../models/user.model";
+import { buildPaginatedResponse, parsePagination } from "../utils/pagination";
 
 const escapeRegex = (value: string): string => {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -160,6 +161,13 @@ export const getPendingDoctors = async (
   res: Response
 ): Promise<void> => {
   try {
+    const pagination = parsePagination(req.query);
+    if (!pagination.ok) {
+      res.status(400).json(pagination.error);
+      return;
+    }
+    const { page, pageSize, skip } = pagination;
+
     const search = getQueryString(req.query.search);
 
     const filter: Record<string, unknown> = {
@@ -184,27 +192,34 @@ export const getPendingDoctors = async (
       });
     }
 
-    const doctors = await User.find(filter).sort({ createdAt: -1 });
+    const [doctors, totalItems] = await Promise.all([
+      User.find(filter).sort({ createdAt: -1 }).skip(skip).limit(pageSize),
+      User.countDocuments(filter),
+    ]);
 
-    res.status(200).json({
-      status: "ok",
-      doctors: doctors.map((doc) => ({
-        id: String(doc._id),
-        name: doc.name,
-        email: doc.email,
-        ...(doc.profileImage ? { profileImage: doc.profileImage } : {}),
-        ...(doc.department ? { department: doc.department } : {}),
-        ...(doc.clinic ? { clinic: doc.clinic } : {}),
-        ...(doc.location ? { location: doc.location } : {}),
-        ...(doc.licenseNumber ? { licenseNumber: doc.licenseNumber } : {}),
-        ...(doc.bio ? { bio: doc.bio } : {}),
-        ...(typeof doc.consultationFee === "number"
-          ? { consultationFee: doc.consultationFee }
-          : {}),
-        isVerified: Boolean(doc.isVerified),
-        createdAt: doc.createdAt,
-      })),
-    });
+    res.status(200).json(
+      buildPaginatedResponse(
+        doctors.map((doc) => ({
+          id: String(doc._id),
+          name: doc.name,
+          email: doc.email,
+          ...(doc.profileImage ? { profileImage: doc.profileImage } : {}),
+          ...(doc.department ? { department: doc.department } : {}),
+          ...(doc.clinic ? { clinic: doc.clinic } : {}),
+          ...(doc.location ? { location: doc.location } : {}),
+          ...(doc.licenseNumber ? { licenseNumber: doc.licenseNumber } : {}),
+          ...(doc.bio ? { bio: doc.bio } : {}),
+          ...(typeof doc.consultationFee === "number"
+            ? { consultationFee: doc.consultationFee }
+            : {}),
+          isVerified: Boolean(doc.isVerified),
+          createdAt: doc.createdAt,
+        })),
+        page,
+        pageSize,
+        totalItems
+      )
+    );
   } catch {
     res.status(500).json({
       status: "error",
@@ -284,17 +299,15 @@ export const getAdminUsers = async (
   res: Response
 ): Promise<void> => {
   try {
+    const pagination = parsePagination(req.query);
+    if (!pagination.ok) {
+      res.status(400).json(pagination.error);
+      return;
+    }
+    const { page, pageSize, skip } = pagination;
+
     const roleParam = getQueryString(req.query.role).toLowerCase();
     const search = getQueryString(req.query.search);
-
-    const parsedPage = Number.parseInt(getQueryString(req.query.page), 10);
-    const parsedLimit = Number.parseInt(getQueryString(req.query.limit), 10);
-    const page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
-    const limit =
-      Number.isFinite(parsedLimit) && parsedLimit > 0
-        ? Math.min(parsedLimit, 50)
-        : 10;
-    const skip = (page - 1) * limit;
 
     const filter: Record<string, unknown> = {};
 
@@ -311,21 +324,19 @@ export const getAdminUsers = async (
       filter.$or = [{ name: regex }, { email: regex }];
     }
 
-    const [users, total] = await Promise.all([
-      User.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit),
+    const [users, totalItems] = await Promise.all([
+      User.find(filter).sort({ createdAt: -1 }).skip(skip).limit(pageSize),
       User.countDocuments(filter),
     ]);
 
-    const totalPages = Math.max(1, Math.ceil(total / limit));
-
-    res.status(200).json({
-      status: "ok",
-      users: users.map((u) => u.toPublicUser()),
-      total,
-      page,
-      limit,
-      totalPages,
-    });
+    res.status(200).json(
+      buildPaginatedResponse(
+        users.map((u) => u.toPublicUser()),
+        page,
+        pageSize,
+        totalItems
+      )
+    );
   } catch {
     res.status(500).json({
       status: "error",
@@ -470,62 +481,58 @@ export const getAdminTransactions = async (
   res: Response
 ): Promise<void> => {
   try {
-    const statusParam = getQueryString(req.query.status).toLowerCase();
+    const pagination = parsePagination(req.query);
+    if (!pagination.ok) {
+      res.status(400).json(pagination.error);
+      return;
+    }
+    const { page, pageSize, skip } = pagination;
 
-    const parsedPage = Number.parseInt(getQueryString(req.query.page), 10);
-    const parsedLimit = Number.parseInt(getQueryString(req.query.limit), 10);
-    const page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
-    const limit =
-      Number.isFinite(parsedLimit) && parsedLimit > 0
-        ? Math.min(parsedLimit, 50)
-        : 10;
-    const skip = (page - 1) * limit;
+    const statusParam = getQueryString(req.query.status).toLowerCase();
 
     const filter: Record<string, unknown> = {};
     if (statusParam === "paid") filter.status = "Paid";
     else if (statusParam === "unpaid") filter.status = "Unpaid";
     else if (statusParam === "failed") filter.status = "Failed";
 
-    const [transactions, total] = await Promise.all([
+    const [transactions, totalItems] = await Promise.all([
       Transaction.find(filter)
         .sort({ createdAt: -1 })
         .skip(skip)
-        .limit(limit)
+        .limit(pageSize)
         .populate("patient", "name"),
       Transaction.countDocuments(filter),
     ]);
 
-    const totalPages = Math.max(1, Math.ceil(total / limit));
+    res.status(200).json(
+      buildPaginatedResponse(
+        transactions.map((tx) => {
+          const patientObj = tx.patient as unknown as
+            | { _id: mongoose.Types.ObjectId; name?: string }
+            | mongoose.Types.ObjectId
+            | null;
+          const patientName =
+            patientObj && typeof patientObj === "object" && "name" in patientObj
+              ? patientObj.name || "Unknown Patient"
+              : "Unknown Patient";
 
-    res.status(200).json({
-      status: "ok",
-      transactions: transactions.map((tx) => {
-        const patientObj = tx.patient as unknown as
-          | { _id: mongoose.Types.ObjectId; name?: string }
-          | mongoose.Types.ObjectId
-          | null;
-        const patientName =
-          patientObj && typeof patientObj === "object" && "name" in patientObj
-            ? patientObj.name || "Unknown Patient"
-            : "Unknown Patient";
-
-        return {
-          id: String(tx._id),
-          ...(tx.appointment ? { appointment: String(tx.appointment) } : {}),
-          patientName,
-          amount: tx.amount,
-          method: tx.method,
-          transactionId: tx.transactionId,
-          status: tx.status,
-          date: tx.createdAt,
-          createdAt: tx.createdAt,
-        };
-      }),
-      total,
-      page,
-      limit,
-      totalPages,
-    });
+          return {
+            id: String(tx._id),
+            ...(tx.appointment ? { appointment: String(tx.appointment) } : {}),
+            patientName,
+            amount: tx.amount,
+            method: tx.method,
+            transactionId: tx.transactionId,
+            status: tx.status,
+            date: tx.createdAt,
+            createdAt: tx.createdAt,
+          };
+        }),
+        page,
+        pageSize,
+        totalItems
+      )
+    );
   } catch {
     res.status(500).json({
       status: "error",
