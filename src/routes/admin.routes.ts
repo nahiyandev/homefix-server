@@ -1,6 +1,7 @@
 import { Router } from "express";
 import {
   getAdminAnalytics,
+  getAdminAppointments,
   getAdminTransactions,
   getAdminUsers,
   getPendingDoctors,
@@ -28,6 +29,7 @@ adminRouter.get("/users", getAdminUsers);
 adminRouter.patch("/users/:id/role", updateUserRole);
 adminRouter.patch("/users/:id/suspend", updateUserSuspension);
 adminRouter.get("/transactions", getAdminTransactions);
+adminRouter.get("/appointments", getAdminAppointments);
 adminRouter.get("/contacts", getAdminContacts);
 adminRouter.get("/departments", getAdminDepartments);
 adminRouter.post("/departments", createAdminDepartment);

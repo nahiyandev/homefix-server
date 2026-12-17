@@ -6,6 +6,7 @@ import { USER_ROLES, User, type UserRole } from "../models/user.model";
 import { validateAllowedBody } from "../utils/field-guard";
 import { buildPaginatedResponse, parsePagination } from "../utils/pagination";
 import { sendError } from "../utils/http-error";
+import { getUtcDayRange, normalizeDateToUtcMidnight } from "../utils/time";
 
 const escapeRegex = (value: string): string => {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -495,5 +496,191 @@ export const getAdminTransactions = async (
     );
   } catch {
     sendError(res, 500, "Failed to load transactions.");
+  }
+};
+
+interface AdminAppointmentAggRow {
+  _id: mongoose.Types.ObjectId;
+  date: Date;
+  slotTime: string;
+  consultationFee: number;
+  status: string;
+  paymentStatus: string;
+  transactionId?: string;
+  reason?: string;
+  createdAt: Date;
+  patientInfo?: {
+    _id: mongoose.Types.ObjectId;
+    name?: string;
+    email?: string;
+    phone?: string;
+  };
+  doctorInfo?: {
+    _id: mongoose.Types.ObjectId;
+    name?: string;
+    department?: string;
+    clinic?: string;
+  };
+}
+
+const ADMIN_STATUS_MAP: Record<string, string> = {
+  pending: "Pending",
+  confirmed: "Confirmed",
+  completed: "Completed",
+  cancelled: "Cancelled",
+};
+
+export const getAdminAppointments = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  try {
+    const pagination = parsePagination(req.query);
+    if (!pagination.ok) {
+      sendError(res, 400, pagination.error.message, "VALIDATION_ERROR");
+      return;
+    }
+    const { page, pageSize, skip } = pagination;
+
+    const statusParam = getQueryString(req.query.status).toLowerCase();
+    const dateParam = getQueryString(req.query.date);
+    const doctorParam = getQueryString(req.query.doctor);
+    const search = getQueryString(req.query.search);
+
+    const baseMatch: Record<string, unknown> = {};
+
+    if (statusParam && statusParam !== "all") {
+      const mappedStatus = ADMIN_STATUS_MAP[statusParam];
+      if (!mappedStatus) {
+        sendError(
+          res,
+          400,
+          "Invalid status filter. Allowed values: Pending, Confirmed, Completed, Cancelled."
+        );
+        return;
+      }
+      baseMatch.status = mappedStatus;
+    }
+
+    if (dateParam) {
+      const normalized = normalizeDateToUtcMidnight(dateParam);
+      if (!normalized) {
+        sendError(res, 400, "Invalid date filter. Use YYYY-MM-DD format.");
+        return;
+      }
+      const { start, end } = getUtcDayRange(normalized);
+      baseMatch.date = { $gte: start, $lt: end };
+    }
+
+    if (doctorParam && doctorParam.toLowerCase() !== "all") {
+      if (!mongoose.Types.ObjectId.isValid(doctorParam)) {
+        sendError(res, 400, "Invalid doctor ID filter.");
+        return;
+      }
+      baseMatch.doctor = new mongoose.Types.ObjectId(doctorParam);
+    }
+
+    const pipeline: mongoose.PipelineStage[] = [
+      ...(Object.keys(baseMatch).length > 0 ? [{ $match: baseMatch }] : []),
+      {
+        $lookup: {
+          from: "users",
+          localField: "patient",
+          foreignField: "_id",
+          as: "patientInfo",
+          pipeline: [{ $project: { name: 1, email: 1, phone: 1 } }],
+        },
+      },
+      {
+        $lookup: {
+          from: "users",
+          localField: "doctor",
+          foreignField: "_id",
+          as: "doctorInfo",
+          pipeline: [{ $project: { name: 1, department: 1, clinic: 1 } }],
+        },
+      },
+      {
+        $unwind: {
+          path: "$patientInfo",
+          preserveNullAndEmptyArrays: true,
+        },
+      },
+      {
+        $unwind: {
+          path: "$doctorInfo",
+          preserveNullAndEmptyArrays: true,
+        },
+      },
+    ];
+
+    if (search) {
+      const regex = new RegExp(escapeRegex(search), "i");
+      pipeline.push({
+        $match: {
+          $or: [{ "patientInfo.name": regex }, { "doctorInfo.name": regex }],
+        },
+      });
+    }
+
+    pipeline.push({
+      $facet: {
+        data: [
+          { $sort: { createdAt: -1 } },
+          { $skip: skip },
+          { $limit: pageSize },
+        ],
+        total: [{ $count: "count" }],
+      },
+    });
+
+    const [facetResult] = await Appointment.aggregate<{
+      data: AdminAppointmentAggRow[];
+      total: Array<{ count: number }>;
+    }>(pipeline);
+
+    const rows = facetResult?.data ?? [];
+    const totalItems = facetResult?.total?.[0]?.count ?? 0;
+
+    res.status(200).json(
+      buildPaginatedResponse(
+        rows.map((row) => ({
+          id: String(row._id),
+          patient: row.patientInfo
+            ? {
+                id: String(row.patientInfo._id),
+                name: row.patientInfo.name || "Unknown Patient",
+                ...(row.patientInfo.email
+                  ? { email: row.patientInfo.email }
+                  : {}),
+              }
+            : null,
+          doctor: row.doctorInfo
+            ? {
+                id: String(row.doctorInfo._id),
+                name: row.doctorInfo.name || "Unknown Specialist",
+                ...(row.doctorInfo.department
+                  ? { department: row.doctorInfo.department }
+                  : {}),
+                ...(row.doctorInfo.clinic
+                  ? { clinic: row.doctorInfo.clinic }
+                  : {}),
+              }
+            : null,
+          date: row.date,
+          slotTime: row.slotTime,
+          consultationFee: row.consultationFee,
+          paymentStatus: row.paymentStatus,
+          status: row.status,
+          ...(row.transactionId ? { transactionId: row.transactionId } : {}),
+          createdAt: row.createdAt,
+        })),
+        page,
+        pageSize,
+        totalItems
+      )
+    );
+  } catch {
+    sendError(res, 500, "Failed to load appointments.");
   }
 };
