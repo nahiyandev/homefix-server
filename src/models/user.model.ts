@@ -10,6 +10,32 @@ export interface PublicUser {
   email: string;
   role: UserRole;
   profileImage?: string;
+  phone?: string;
+  bio?: string;
+  department?: string;
+  clinic?: string;
+  consultationFee?: number;
+  location?: string;
+  licenseNumber?: string;
+  isVerified?: boolean;
+  rating?: number;
+  totalReviews?: number;
+  createdAt: Date;
+}
+
+export interface PublicDoctor {
+  id: string;
+  name: string;
+  profileImage?: string;
+  bio?: string;
+  department?: string;
+  clinic?: string;
+  consultationFee?: number;
+  location?: string;
+  licenseNumber?: string;
+  isVerified: boolean;
+  rating: number;
+  totalReviews: number;
   createdAt: Date;
 }
 
@@ -19,9 +45,20 @@ export interface IUser extends Document {
   password: string;
   role: UserRole;
   profileImage?: string;
+  phone?: string;
+  bio?: string;
+  department?: string;
+  clinic?: string;
+  consultationFee?: number;
+  location?: string;
+  licenseNumber?: string;
+  isVerified?: boolean;
+  rating?: number;
+  totalReviews?: number;
   createdAt: Date;
   comparePassword(candidatePassword: string): Promise<boolean>;
   toPublicUser(): PublicUser;
+  toPublicDoctor(): PublicDoctor;
 }
 
 const SALT_ROUNDS = 10;
@@ -55,6 +92,57 @@ const userSchema = new Schema<IUser>(
       trim: true,
       default: undefined,
     },
+    phone: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
+    bio: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
+    // Doctor / Operator profile fields (kept undefined for patients and admins)
+    department: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
+    clinic: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
+    consultationFee: {
+      type: Number,
+      min: [0, "Consultation fee cannot be negative"],
+      default: undefined,
+    },
+    location: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
+    licenseNumber: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
+    isVerified: {
+      type: Boolean,
+      default: undefined,
+    },
+    rating: {
+      type: Number,
+      min: 0,
+      max: 5,
+      default: undefined,
+    },
+    totalReviews: {
+      type: Number,
+      min: 0,
+      default: undefined,
+    },
     createdAt: {
       type: Date,
       default: Date.now,
@@ -81,7 +169,28 @@ const userSchema = new Schema<IUser>(
   }
 );
 
-userSchema.pre("save", async function hashPasswordIfModified() {
+userSchema.pre("save", async function prepareUserDocument() {
+  if (this.role === "operator") {
+    if (this.isVerified === undefined) {
+      this.isVerified = false;
+    }
+    if (this.rating === undefined) {
+      this.rating = 0;
+    }
+    if (this.totalReviews === undefined) {
+      this.totalReviews = 0;
+    }
+  } else {
+    this.department = undefined;
+    this.clinic = undefined;
+    this.consultationFee = undefined;
+    this.location = undefined;
+    this.licenseNumber = undefined;
+    this.isVerified = undefined;
+    this.rating = undefined;
+    this.totalReviews = undefined;
+  }
+
   if (!this.isModified("password")) {
     return;
   }
@@ -104,9 +213,46 @@ userSchema.methods.toPublicUser = function toPublicUser(): PublicUser {
     createdAt: this.createdAt,
   };
 
-  if (this.profileImage) {
-    result.profileImage = this.profileImage;
+  if (this.profileImage) result.profileImage = this.profileImage;
+  if (this.phone) result.phone = this.phone;
+  if (this.bio) result.bio = this.bio;
+
+  if (this.role === "operator") {
+    if (this.department) result.department = this.department;
+    if (this.clinic) result.clinic = this.clinic;
+    if (typeof this.consultationFee === "number") {
+      result.consultationFee = this.consultationFee;
+    }
+    if (this.location) result.location = this.location;
+    if (this.licenseNumber) result.licenseNumber = this.licenseNumber;
+    result.isVerified = Boolean(this.isVerified);
+    result.rating = typeof this.rating === "number" ? this.rating : 0;
+    result.totalReviews =
+      typeof this.totalReviews === "number" ? this.totalReviews : 0;
   }
+
+  return result;
+};
+
+userSchema.methods.toPublicDoctor = function toPublicDoctor(): PublicDoctor {
+  const result: PublicDoctor = {
+    id: String(this._id),
+    name: this.name,
+    isVerified: Boolean(this.isVerified),
+    rating: typeof this.rating === "number" ? this.rating : 0,
+    totalReviews: typeof this.totalReviews === "number" ? this.totalReviews : 0,
+    createdAt: this.createdAt,
+  };
+
+  if (this.profileImage) result.profileImage = this.profileImage;
+  if (this.bio) result.bio = this.bio;
+  if (this.department) result.department = this.department;
+  if (this.clinic) result.clinic = this.clinic;
+  if (typeof this.consultationFee === "number") {
+    result.consultationFee = this.consultationFee;
+  }
+  if (this.location) result.location = this.location;
+  if (this.licenseNumber) result.licenseNumber = this.licenseNumber;
 
   return result;
 };
