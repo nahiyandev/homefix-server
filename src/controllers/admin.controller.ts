@@ -32,6 +32,7 @@ export const getAdminAnalytics = async (
       topSpecialtiesAgg,
     ] = await Promise.all([
       User.aggregate<{ _id: UserRole; count: number }>([
+        { $match: { isSuspended: { $ne: true } } },
         { $group: { _id: "$role", count: { $sum: 1 } } },
       ]),
       User.countDocuments({
