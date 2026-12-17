@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { connectDatabase } from "../config/db";
 import { Appointment } from "../models/appointment.model";
+import { Department } from "../models/department.model";
 import { Slot, type SlotMode } from "../models/slot.model";
 import { User, type UserRole } from "../models/user.model";
 import { getTodayUtcMidnight } from "../utils/time";
@@ -163,10 +164,51 @@ const SEED_ACCOUNTS: SeedAccount[] = [
   },
 ];
 
+const SEED_DEPARTMENTS: Array<{ name: string; description: string }> = [
+  {
+    name: "Cardiology",
+    description: "Heart health, blood pressure, and preventive cardiac care.",
+  },
+  {
+    name: "Neurology",
+    description: "Migraine, nerve disorders, and neurological consultations.",
+  },
+  {
+    name: "Pediatrics",
+    description: "Infant nutrition, vaccinations, and child healthcare.",
+  },
+  {
+    name: "Dermatology",
+    description: "Clinical skin, allergy, and hair health specialists.",
+  },
+  {
+    name: "Orthopedics",
+    description: "Joint, bone, spine, and sports injury rehabilitation.",
+  },
+  {
+    name: "General Medicine",
+    description: "Primary care, diabetes, fever, and routine checkups.",
+  },
+];
+
 const seedUsers = async (): Promise<void> => {
   await connectDatabase();
 
   try {
+    // Seed the 6 managed departments (idempotent)
+    for (const dept of SEED_DEPARTMENTS) {
+      const existingDept = await Department.findOne({
+        name: new RegExp(`^${dept.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i"),
+      });
+
+      if (existingDept) {
+        console.log(`[SafeCare Seed] Skipped existing department: ${dept.name}`);
+        continue;
+      }
+
+      await Department.create(dept);
+      console.log(`[SafeCare Seed] Created department: ${dept.name}`);
+    }
     for (const account of SEED_ACCOUNTS) {
       const existing = await User.findOne({ email: account.email });
 

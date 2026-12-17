@@ -9,6 +9,12 @@ import {
   verifyDoctor,
 } from "../controllers/admin.controller";
 import { getAdminContacts } from "../controllers/contact.controller";
+import {
+  createAdminDepartment,
+  deleteAdminDepartment,
+  getAdminDepartments,
+  updateAdminDepartment,
+} from "../controllers/department.controller";
 import { authenticate, requireRole } from "../middleware/auth.middleware";
 
 const adminRouter = Router();
@@ -23,5 +29,9 @@ adminRouter.patch("/users/:id/role", updateUserRole);
 adminRouter.patch("/users/:id/suspend", updateUserSuspension);
 adminRouter.get("/transactions", getAdminTransactions);
 adminRouter.get("/contacts", getAdminContacts);
+adminRouter.get("/departments", getAdminDepartments);
+adminRouter.post("/departments", createAdminDepartment);
+adminRouter.patch("/departments/:id", updateAdminDepartment);
+adminRouter.delete("/departments/:id", deleteAdminDepartment);
 
 export default adminRouter;
