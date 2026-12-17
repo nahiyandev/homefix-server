@@ -1,7 +1,12 @@
+import crypto from "crypto";
 import type { Request, Response } from "express";
+import { OAuth2Client } from "google-auth-library";
+import { env } from "../config/env";
 import { User } from "../models/user.model";
 import { signAuthToken } from "../utils/jwt";
 import { validateRegistrationInput } from "../utils/validation";
+
+const googleClient = new OAuth2Client();
 
 export const register = async (req: Request, res: Response): Promise<void> => {
   const validation = validateRegistrationInput(
@@ -132,4 +137,74 @@ export const getMe = (req: Request, res: Response): void => {
     status: "ok",
     user: req.user.toPublicUser(),
   });
+};
+
+export const googleAuth = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const idToken =
+    typeof body.credential === "string"
+      ? body.credential.trim()
+      : typeof body.idToken === "string"
+        ? body.idToken.trim()
+        : "";
+
+  const googleClientId = env.googleClientId || process.env.GOOGLE_CLIENT_ID || "";
+
+  if (!idToken || !googleClientId) {
+    res.status(401).json({
+      status: "error",
+      message: "Invalid Google authentication token.",
+    });
+    return;
+  }
+
+  try {
+    const ticket = await googleClient.verifyIdToken({
+      idToken,
+      audience: googleClientId,
+    });
+
+    const payload = ticket.getPayload();
+
+    if (!payload || !payload.email) {
+      res.status(401).json({
+        status: "error",
+        message: "Unable to verify Google account email.",
+      });
+      return;
+    }
+
+    const email = payload.email.trim().toLowerCase();
+    let user = await User.findOne({ email });
+
+    if (!user) {
+      const generatedPassword = `${crypto.randomBytes(24).toString("hex")}Aa1`;
+      user = await User.create({
+        name: payload.name?.trim() || email.split("@")[0] || "SafeCare User",
+        email,
+        password: generatedPassword,
+        role: "patient",
+        ...(payload.picture ? { profileImage: payload.picture } : {}),
+      });
+    }
+
+    const token = signAuthToken({
+      id: String(user._id),
+      role: user.role,
+    });
+
+    res.status(200).json({
+      status: "ok",
+      user: user.toPublicUser(),
+      token,
+    });
+  } catch {
+    res.status(401).json({
+      status: "error",
+      message: "Google token verification failed.",
+    });
+  }
 };
