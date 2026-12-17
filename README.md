@@ -168,6 +168,19 @@ All admin endpoints require `authenticate` + `requireRole("admin")` (missing tok
 | `PATCH` | `/api/admin/users/:id/suspend`  | Admin (`admin`) | Suspend or reactivate a user (`suspended: boolean`); admins cannot suspend themselves (`400`). Suspended users receive `403` on login and API calls |
 | `GET`   | `/api/admin/transactions`       | Admin (`admin`) | Paginated platform-wide payment audit log with patient name, amount, method, transaction ID, status, and date; supports `?status=`     |
 
+### AI Health Assistant (Gemini)
+
+| Method | Endpoint                          | Access        | Description                                                                                                                                    |
+| ------ | --------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST` | `/api/ai/chat`                    | Authenticated | Sends patient symptom text + optional conversation history to Gemini (`GEMINI_API_KEY` on server only) and returns structured JSON (`summary`, `possibleAreas`, `selfCare`, `warningSigns`, `suggestedSpecialties`, `disclaimer`). Rate-limited to 20 messages/hour per user (`429`). |
+| `GET`  | `/api/ai/specialists?specialty=`  | Authenticated | Returns verified, non-suspended specialists matching the suggested department so the chat can display direct booking cards                     |
+
+### AI Safety & Privacy Rules
+
+- **Non-Diagnostic Guardrails:** The AI Health Assistant never provides a definite diagnosis, never names a disease as certain, and never prescribes medications or dosages.
+- **Emergency Detection:** Mentions of urgent warning signs (chest pain, difficulty breathing, heavy bleeding, loss of consciousness, severe head injury) always trigger an urgent-care warning instructing the patient to seek immediate emergency care (999).
+- **Server-Only Key & Quota Control:** `GEMINI_API_KEY` lives exclusively in server `.env` (never exposed to the client or committed). Per-user rate limiting enforces 20 chat requests per hour (`429 Too Many Requests`).
+
 ## Data Models
 
 - **User:** Supports `patient`, `operator`, and `admin` roles with bcrypt-hashed passwords, profile info (`phone`, `bio`, `profileImage`), and operator specialist fields (`department`, `clinic`, `consultationFee`, `location`, `licenseNumber`, `isVerified`, `rating`, `totalReviews`).
