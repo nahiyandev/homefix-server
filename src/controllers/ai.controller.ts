@@ -1,7 +1,9 @@
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import { User } from "../models/user.model";
+import { buildRoleScopedAccountContext } from "../services/ai-data-intent.service";
 import {
+  AiUnavailableError,
   generateHealthGuidance,
   type ChatHistoryItem,
 } from "../services/gemini.service";
@@ -44,18 +46,31 @@ export const postAiChat = async (
   }
 
   try {
-    const reply = await generateHealthGuidance(message, history);
+    const accountContext = req.user
+      ? await buildRoleScopedAccountContext(req.user, message)
+      : undefined;
+
+    const reply = await generateHealthGuidance(
+      message,
+      history,
+      accountContext
+    );
 
     res.status(200).json({
       status: "ok",
       reply,
     });
   } catch (error) {
+    if (error instanceof AiUnavailableError) {
+      sendError(res, 502, error.message, "BAD_GATEWAY");
+      return;
+    }
+
     const errMsg =
       error instanceof Error
         ? error.message
         : "AI Health Assistant is temporarily unavailable. Please try again.";
-    sendError(res, 502, errMsg);
+    sendError(res, 502, errMsg, "BAD_GATEWAY");
   }
 };
 
