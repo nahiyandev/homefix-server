@@ -246,45 +246,6 @@ export const getFeaturedDoctors = async (
   }
 };
 
-export const getDepartments = async (
-  _req: Request,
-  res: Response
-): Promise<void> => {
-  try {
-    const rows = await User.aggregate<{ name: string; doctorCount: number }>([
-      {
-        $match: {
-          role: "operator",
-          isVerified: true,
-          isSuspended: { $ne: true },
-          department: { $exists: true, $nin: [null, ""] },
-        },
-      },
-      {
-        $group: {
-          _id: "$department",
-          doctorCount: { $sum: 1 },
-        },
-      },
-      { $sort: { _id: 1 } },
-      {
-        $project: {
-          _id: 0,
-          name: "$_id",
-          doctorCount: 1,
-        },
-      },
-    ]);
-
-    res.status(200).json({
-      status: "ok",
-      departments: rows,
-    });
-  } catch {
-    sendError(res, 500, "Failed to load departments.");
-  }
-};
-
 export const getDoctorById = async (
   req: Request,
   res: Response

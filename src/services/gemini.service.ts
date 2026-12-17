@@ -1,21 +1,15 @@
 import { env } from "../config/env";
-import { User } from "../models/user.model";
+import { Department } from "../models/department.model";
 
 export const FIXED_HEALTH_DISCLAIMER =
   "This assistant gives general health information only. It is not a diagnosis. Please consult a verified doctor.";
 
 const getActiveDepartmentsFromDb = async (): Promise<string[]> => {
   try {
-    const raw = await User.distinct("department", {
-      role: "operator",
-      isVerified: true,
-      isSuspended: { $ne: true },
-      department: { $exists: true, $nin: ["", null] },
-    });
-    const cleaned = raw
-      .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
-      .map((item) => item.trim());
-    return Array.from(new Set(cleaned)).sort((a, b) => a.localeCompare(b));
+    const departments = await Department.find({}).sort({ name: 1 }).select("name");
+    return departments
+      .map((item) => item.name.trim())
+      .filter((name) => name.length > 0);
   } catch {
     return [];
   }

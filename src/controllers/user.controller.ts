@@ -1,6 +1,11 @@
 import type { Request, Response } from "express";
+import { Department } from "../models/department.model";
 import { validateAllowedBody } from "../utils/field-guard";
 import { sendError } from "../utils/http-error";
+
+const escapeRegex = (value: string): string => {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+};
 
 const BASE_PROFILE_ALLOWED_FIELDS = [
   "name",
@@ -94,7 +99,23 @@ export const updateProfile = async (
         sendError(res, 400, "Department must be a string.");
         return;
       }
-      user.department = body.department.trim() || undefined;
+      const trimmedDept = body.department.trim();
+      if (!trimmedDept) {
+        user.department = undefined;
+      } else {
+        const managedDept = await Department.findOne({
+          name: new RegExp(`^${escapeRegex(trimmedDept)}$`, "i"),
+        });
+        if (!managedDept) {
+          sendError(
+            res,
+            400,
+            "Please select one of the managed SafeCare departments."
+          );
+          return;
+        }
+        user.department = managedDept.name;
+      }
     }
 
     if (body.clinic !== undefined) {
