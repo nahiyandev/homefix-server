@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { downloadPaymentInvoice } from "../controllers/invoice.controller";
 import {
   getMyPayments,
   handlePaymentCancel,
@@ -16,6 +17,13 @@ paymentRouter.get(
   authenticate,
   requireRole("patient"),
   getMyPayments
+);
+
+paymentRouter.get(
+  "/:appointmentId/invoice",
+  authenticate,
+  requireRole("patient"),
+  downloadPaymentInvoice
 );
 
 paymentRouter.post(
