@@ -1,16 +1,25 @@
 import { env } from "../config/env";
-
-export const SAFECARE_DEPARTMENTS = [
-  "Cardiology",
-  "Neurology",
-  "Pediatrics",
-  "Dermatology",
-  "Orthopedics",
-  "General Medicine",
-] as const;
+import { User } from "../models/user.model";
 
 export const FIXED_HEALTH_DISCLAIMER =
   "This assistant gives general health information only. It is not a diagnosis. Please consult a verified doctor.";
+
+const getActiveDepartmentsFromDb = async (): Promise<string[]> => {
+  try {
+    const raw = await User.distinct("department", {
+      role: "operator",
+      isVerified: true,
+      isSuspended: { $ne: true },
+      department: { $exists: true, $nin: ["", null] },
+    });
+    const cleaned = raw
+      .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+      .map((item) => item.trim());
+    return Array.from(new Set(cleaned)).sort((a, b) => a.localeCompare(b));
+  } catch {
+    return [];
+  }
+};
 
 export interface ChatHistoryItem {
   role: "user" | "assistant";
@@ -50,14 +59,25 @@ const hasEmergencySignal = (message: string): boolean => {
   return EMERGENCY_PATTERNS.some((pattern) => pattern.test(message));
 };
 
-const SYSTEM_INSTRUCTION = `You are the SafeCare Health Information Assistant for a telehealth specialist booking platform in Bangladesh.
+const buildSystemInstruction = (departments: string[]): string => {
+  const deptRule =
+    departments.length > 0
+      ? `5. Suggest 1 to 3 relevant departments ONLY from this exact list currently available on SafeCare: ${departments.join(", ")}.`
+      : `5. Suggest 1 to 3 relevant medical specialties for the symptoms described.`;
+
+  const deptSchemaNote =
+    departments.length > 0
+      ? `string[] (1 to 3 items from: ${departments.join(", ")})`
+      : `string[] (1 to 3 relevant medical specialties)`;
+
+  return `You are the SafeCare Health Information Assistant for a telehealth specialist booking platform.
 
 HARD SAFETY RULES (NEVER VIOLATE):
 1. NEVER give a definite medical diagnosis.
 2. NEVER name a specific disease as certain or state "you have <condition>". Always phrase possibleAreas as general possibilities (e.g., "May relate to viral respiratory illness", "Could be associated with tension or hydration issues").
 3. NEVER prescribe or recommend any specific medicine, drug name, brand name, or dosage (no mg, tablets, pills, or dosing schedules). Keep selfCare strictly to safe, general non-medication comfort measures (rest, fluids, cool compress, posture, monitoring temperature, keeping a symptom log).
 4. EMERGENCY RULE: If the user mentions ANY emergency signs (such as chest pain, difficulty breathing, shortness of breath, heavy bleeding, loss of consciousness, fainting, or severe head injury), you MUST set isEmergency to true, put an urgent-care warning in urgentWarning instructing them to seek immediate emergency medical care or call 999 right away, and start summary with an urgent-care warning.
-5. Suggest 1 to 3 relevant departments ONLY from this exact list: Cardiology, Neurology, Pediatrics, Dermatology, Orthopedics, General Medicine.
+${deptRule}
 6. Return ONLY valid JSON matching the requested schema. Keep every item concise, clear, and empathetic.
 
 Required JSON shape:
@@ -68,8 +88,9 @@ Required JSON shape:
   "possibleAreas": string[] (2 to 4 general non-diagnostic areas the symptoms may relate to),
   "selfCare": string[] (3 to 5 simple, safe, non-medication self-care steps),
   "warningSigns": string[] (3 to 5 red-flag symptoms that mean seek urgent medical care),
-  "suggestedSpecialties": string[] (1 to 3 items from: Cardiology, Neurology, Pediatrics, Dermatology, Orthopedics, General Medicine)
+  "suggestedSpecialties": ${deptSchemaNote}
 }`;
+};
 
 const RESPONSE_SCHEMA = {
   type: "OBJECT",
@@ -133,9 +154,20 @@ const normalizeStringArray = (
   return cleaned.length > 0 ? cleaned : minFallback;
 };
 
-const normalizeSpecialties = (value: unknown, isEmergency: boolean): string[] => {
+const normalizeSpecialties = (
+  value: unknown,
+  availableDepartments: string[]
+): string[] => {
+  if (availableDepartments.length === 0) {
+    if (!Array.isArray(value)) return [];
+    return value
+      .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+      .map((item) => item.trim())
+      .slice(0, 3);
+  }
+
   const validSet = new Map(
-    SAFECARE_DEPARTMENTS.map((dept) => [dept.toLowerCase(), dept])
+    availableDepartments.map((dept) => [dept.toLowerCase(), dept])
   );
 
   const matched: string[] = [];
@@ -151,7 +183,8 @@ const normalizeSpecialties = (value: unknown, isEmergency: boolean): string[] =>
   }
 
   if (matched.length === 0) {
-    return isEmergency ? ["Cardiology", "General Medicine"] : ["General Medicine"];
+    const general = validSet.get("general medicine");
+    return general ? [general] : [availableDepartments[0]];
   }
 
   return matched;
@@ -167,6 +200,8 @@ export const generateHealthGuidance = async (
   }
 
   const emergencyDetected = hasEmergencySignal(message);
+  const activeDepartments = await getActiveDepartmentsFromDb();
+  const systemInstruction = buildSystemInstruction(activeDepartments);
 
   const contents: Array<{
     role: "user" | "model";
@@ -212,7 +247,7 @@ export const generateHealthGuidance = async (
         signal: AbortSignal.timeout(15000),
         body: JSON.stringify({
           systemInstruction: {
-            parts: [{ text: SYSTEM_INSTRUCTION }],
+            parts: [{ text: systemInstruction }],
           },
           contents,
           generationConfig: {
@@ -325,7 +360,7 @@ export const generateHealthGuidance = async (
 
   const suggestedSpecialties = normalizeSpecialties(
     parsed.suggestedSpecialties,
-    isEmergency
+    activeDepartments
   );
 
   return {
