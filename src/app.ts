@@ -16,10 +16,13 @@ import wishlistRouter from "./routes/wishlist.routes";
 
 const app = express();
 
+app.set("trust proxy", 1);
+
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || env.allowedOrigins.includes(origin)) {
+      const normalized = origin ? origin.replace(/\/+$/, "") : "";
+      if (!normalized || env.allowedOrigins.includes(normalized)) {
         callback(null, true);
         return;
       }

@@ -2,8 +2,14 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
+const normalizeOrigin = (origin: string): string =>
+  origin.trim().replace(/\/+$/, "");
+
 const parseAllowedOrigins = (rawOrigins?: string): string[] => {
-  const defaults = ["http://localhost:3000"];
+  const defaults = [
+    "http://localhost:3000",
+    "https://safecare-health.vercel.app",
+  ];
 
   if (!rawOrigins) {
     return defaults;
@@ -11,23 +17,28 @@ const parseAllowedOrigins = (rawOrigins?: string): string[] => {
 
   const parsed = rawOrigins
     .split(",")
-    .map((origin) => origin.trim())
+    .map(normalizeOrigin)
     .filter(Boolean);
 
   return Array.from(new Set([...defaults, ...parsed]));
 };
 
 const allowedOrigins = parseAllowedOrigins(process.env.CLIENT_URL);
-const primaryClientUrl = (
-  process.env.CLIENT_URL?.split(",")[0]?.trim() || "http://localhost:3000"
-).replace(/\/+$/, "");
+const primaryClientUrl = normalizeOrigin(
+  process.env.CLIENT_URL?.split(",")[0] || "http://localhost:3000"
+);
+
+const port = Number(process.env.PORT) || 5000;
+const resolvedServerUrl = normalizeOrigin(
+  process.env.SERVER_URL ||
+    process.env.RENDER_EXTERNAL_URL ||
+    `http://localhost:${port}`
+);
 
 export const env = {
-  port: Number(process.env.PORT) || 5000,
+  port,
   nodeEnv: process.env.NODE_ENV || "development",
-  serverUrl: (
-    process.env.SERVER_URL || `http://localhost:${Number(process.env.PORT) || 5000}`
-  ).replace(/\/+$/, ""),
+  serverUrl: resolvedServerUrl,
   clientUrl: primaryClientUrl,
   mongoUri: process.env.MONGODB_URI || "",
   jwtSecret: process.env.JWT_SECRET || "",
