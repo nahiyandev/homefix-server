@@ -12,6 +12,7 @@ import paymentRouter from "./routes/payment.routes";
 import slotRouter from "./routes/slot.routes";
 import uploadRouter from "./routes/upload.routes";
 import userRouter from "./routes/user.routes";
+import wishlistRouter from "./routes/wishlist.routes";
 
 const app = express();
 
@@ -44,5 +45,6 @@ app.use("/api/operator", operatorRouter);
 app.use("/api/analytics", operatorRouter);
 app.use("/api/admin", adminRouter);
 app.use("/api/ai", aiRouter);
+app.use("/api/wishlist", wishlistRouter);
 
 export default app;
