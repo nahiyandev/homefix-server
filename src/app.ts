@@ -2,6 +2,7 @@ import cors from "cors";
 import express from "express";
 import { env } from "./config/env";
 import adminRouter from "./routes/admin.routes";
+import aiRouter from "./routes/ai.routes";
 import appointmentRouter from "./routes/appointment.routes";
 import authRouter from "./routes/auth.routes";
 import doctorRouter from "./routes/doctor.routes";
@@ -41,5 +42,6 @@ app.use("/api/payments", paymentRouter);
 app.use("/api/slots", slotRouter);
 app.use("/api/operator", operatorRouter);
 app.use("/api/admin", adminRouter);
+app.use("/api/ai", aiRouter);
 
 export default app;

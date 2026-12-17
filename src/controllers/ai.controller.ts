@@ -1,0 +1,101 @@
+import type { Request, Response } from "express";
+import { User } from "../models/user.model";
+import {
+  generateHealthGuidance,
+  type ChatHistoryItem,
+} from "../services/gemini.service";
+
+const escapeRegex = (value: string): string => {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+};
+
+export const postAiChat = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const message = typeof body.message === "string" ? body.message.trim() : "";
+
+  if (!message) {
+    res.status(400).json({
+      status: "error",
+      message: "Please describe your symptoms before sending a message.",
+    });
+    return;
+  }
+
+  if (message.length > 1500) {
+    res.status(400).json({
+      status: "error",
+      message: "Message is too long. Please keep it under 1,500 characters.",
+    });
+    return;
+  }
+
+  const history: ChatHistoryItem[] = [];
+  if (Array.isArray(body.history)) {
+    for (const entry of body.history.slice(-8)) {
+      if (typeof entry !== "object" || entry === null) continue;
+      const record = entry as Record<string, unknown>;
+      const role = record.role === "assistant" ? "assistant" : record.role === "user" ? "user" : null;
+      const content =
+        typeof record.content === "string" ? record.content.trim() : "";
+      if (role && content) {
+        history.push({ role, content });
+      }
+    }
+  }
+
+  try {
+    const reply = await generateHealthGuidance(message, history);
+
+    res.status(200).json({
+      status: "ok",
+      reply,
+    });
+  } catch (error) {
+    const errMsg =
+      error instanceof Error
+        ? error.message
+        : "AI Health Assistant is temporarily unavailable. Please try again.";
+    res.status(502).json({
+      status: "error",
+      message: errMsg,
+    });
+  }
+};
+
+export const getAiSpecialists = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  const specialty =
+    typeof req.query.specialty === "string" ? req.query.specialty.trim() : "";
+
+  try {
+    const filter: Record<string, unknown> = {
+      role: "operator",
+      isVerified: true,
+      isSuspended: { $ne: true },
+    };
+
+    if (specialty) {
+      filter.department = new RegExp(`^${escapeRegex(specialty)}$`, "i");
+    }
+
+    const docs = await User.find(filter)
+      .sort({ rating: -1, totalReviews: -1, name: 1 })
+      .limit(6);
+
+    res.status(200).json({
+      status: "ok",
+      specialty: specialty || "All",
+      doctors: docs.map((doc) => doc.toPublicDoctor()),
+    });
+  } catch {
+    res.status(500).json({
+      status: "error",
+      message: "Failed to load recommended specialists.",
+    });
+  }
+};
