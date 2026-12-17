@@ -9,6 +9,7 @@ import {
   parseTimeToMinutes,
   timesOverlap,
 } from "../utils/time";
+import { sendError } from "../utils/http-error";
 
 const formatSlot = (slot: ISlot) => ({
   id: String(slot._id),
@@ -133,10 +134,7 @@ export const getMySlots = async (
   res: Response
 ): Promise<void> => {
   if (!req.user) {
-    res.status(401).json({
-      status: "error",
-      message: "Authentication required.",
-    });
+    sendError(res, 401, "Authentication required.");
     return;
   }
 
@@ -156,10 +154,7 @@ export const getMySlots = async (
       slots: slots.map(formatSlot),
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to load your slots.",
-    });
+    sendError(res, 500, "Failed to load your slots.");
   }
 };
 
@@ -168,10 +163,7 @@ export const createSlot = async (
   res: Response
 ): Promise<void> => {
   if (!req.user) {
-    res.status(401).json({
-      status: "error",
-      message: "Authentication required.",
-    });
+    sendError(res, 401, "Authentication required.");
     return;
   }
 
@@ -180,10 +172,7 @@ export const createSlot = async (
   );
 
   if (!validation.valid) {
-    res.status(400).json({
-      status: "error",
-      message: validation.error,
-    });
+    sendError(res, 400, validation.error);
     return;
   }
 
@@ -199,11 +188,7 @@ export const createSlot = async (
     );
 
     if (overlaps) {
-      res.status(400).json({
-        status: "error",
-        message:
-          "This slot overlaps with an existing slot on the same date. Please choose a different time range.",
-      });
+      sendError(res, 400, "This slot overlaps with an existing slot on the same date. Please choose a different time range.");
       return;
     }
 
@@ -222,10 +207,7 @@ export const createSlot = async (
       slot: formatSlot(slot),
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to create slot.",
-    });
+    sendError(res, 500, "Failed to create slot.");
   }
 };
 
@@ -234,19 +216,13 @@ export const updateSlot = async (
   res: Response
 ): Promise<void> => {
   if (!req.user) {
-    res.status(401).json({
-      status: "error",
-      message: "Authentication required.",
-    });
+    sendError(res, 401, "Authentication required.");
     return;
   }
 
   const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
   if (!mongoose.Types.ObjectId.isValid(id)) {
-    res.status(404).json({
-      status: "error",
-      message: "Slot not found.",
-    });
+    sendError(res, 404, "Slot not found.");
     return;
   }
 
@@ -254,26 +230,17 @@ export const updateSlot = async (
     const slot = await Slot.findById(id);
 
     if (!slot) {
-      res.status(404).json({
-        status: "error",
-        message: "Slot not found.",
-      });
+      sendError(res, 404, "Slot not found.");
       return;
     }
 
     if (String(slot.doctor) !== String(req.user._id)) {
-      res.status(403).json({
-        status: "error",
-        message: "Forbidden. You can only edit your own slots.",
-      });
+      sendError(res, 403, "Forbidden. You can only edit your own slots.");
       return;
     }
 
     if (slot.isBooked) {
-      res.status(400).json({
-        status: "error",
-        message: "Booked slots cannot be edited.",
-      });
+      sendError(res, 400, "Booked slots cannot be edited.");
       return;
     }
 
@@ -288,10 +255,7 @@ export const updateSlot = async (
 
     const validation = validateSlotPayload(mergedPayload);
     if (!validation.valid) {
-      res.status(400).json({
-        status: "error",
-        message: validation.error,
-      });
+      sendError(res, 400, validation.error);
       return;
     }
 
@@ -307,11 +271,7 @@ export const updateSlot = async (
     );
 
     if (overlaps) {
-      res.status(400).json({
-        status: "error",
-        message:
-          "This slot overlaps with an existing slot on the same date. Please choose a different time range.",
-      });
+      sendError(res, 400, "This slot overlaps with an existing slot on the same date. Please choose a different time range.");
       return;
     }
 
@@ -328,10 +288,7 @@ export const updateSlot = async (
       slot: formatSlot(slot),
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to update slot.",
-    });
+    sendError(res, 500, "Failed to update slot.");
   }
 };
 
@@ -340,19 +297,13 @@ export const deleteSlot = async (
   res: Response
 ): Promise<void> => {
   if (!req.user) {
-    res.status(401).json({
-      status: "error",
-      message: "Authentication required.",
-    });
+    sendError(res, 401, "Authentication required.");
     return;
   }
 
   const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
   if (!mongoose.Types.ObjectId.isValid(id)) {
-    res.status(404).json({
-      status: "error",
-      message: "Slot not found.",
-    });
+    sendError(res, 404, "Slot not found.");
     return;
   }
 
@@ -360,26 +311,17 @@ export const deleteSlot = async (
     const slot = await Slot.findById(id);
 
     if (!slot) {
-      res.status(404).json({
-        status: "error",
-        message: "Slot not found.",
-      });
+      sendError(res, 404, "Slot not found.");
       return;
     }
 
     if (String(slot.doctor) !== String(req.user._id)) {
-      res.status(403).json({
-        status: "error",
-        message: "Forbidden. You can only delete your own slots.",
-      });
+      sendError(res, 403, "Forbidden. You can only delete your own slots.");
       return;
     }
 
     if (slot.isBooked) {
-      res.status(400).json({
-        status: "error",
-        message: "Booked slots cannot be deleted.",
-      });
+      sendError(res, 400, "Booked slots cannot be deleted.");
       return;
     }
 
@@ -391,9 +333,6 @@ export const deleteSlot = async (
       id: String(slot._id),
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to delete slot.",
-    });
+    sendError(res, 500, "Failed to delete slot.");
   }
 };

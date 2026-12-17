@@ -5,6 +5,7 @@ import { env } from "../config/env";
 import { User } from "../models/user.model";
 import { signAuthToken } from "../utils/jwt";
 import { validateRegistrationInput } from "../utils/validation";
+import { sendError } from "../utils/http-error";
 
 const googleClient = new OAuth2Client();
 
@@ -14,10 +15,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
   );
 
   if (!validation.valid || !validation.data) {
-    res.status(400).json({
-      status: "error",
-      message: validation.error ?? "Invalid registration details.",
-    });
+    sendError(res, 400, validation.error ?? "Invalid registration details.");
     return;
   }
 
@@ -26,10 +24,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
   try {
     const existingUser = await User.findOne({ email });
     if (existingUser) {
-      res.status(409).json({
-        status: "error",
-        message: "An account with this email already exists.",
-      });
+      sendError(res, 409, "An account with this email already exists.");
       return;
     }
 
@@ -58,17 +53,11 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       "code" in error &&
       (error as { code?: number }).code === 11000
     ) {
-      res.status(409).json({
-        status: "error",
-        message: "An account with this email already exists.",
-      });
+      sendError(res, 409, "An account with this email already exists.");
       return;
     }
 
-    res.status(500).json({
-      status: "error",
-      message: "Failed to register user.",
-    });
+    sendError(res, 500, "Failed to register user.");
   }
 };
 
@@ -79,10 +68,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
   const password = typeof body.password === "string" ? body.password : "";
 
   if (!email || !password) {
-    res.status(401).json({
-      status: "error",
-      message: "Invalid email or password",
-    });
+    sendError(res, 401, "Invalid email or password");
     return;
   }
 
@@ -90,27 +76,18 @@ export const login = async (req: Request, res: Response): Promise<void> => {
     const user = await User.findOne({ email }).select("+password");
 
     if (!user) {
-      res.status(401).json({
-        status: "error",
-        message: "Invalid email or password",
-      });
+      sendError(res, 401, "Invalid email or password");
       return;
     }
 
     const isMatch = await user.comparePassword(password);
     if (!isMatch) {
-      res.status(401).json({
-        status: "error",
-        message: "Invalid email or password",
-      });
+      sendError(res, 401, "Invalid email or password");
       return;
     }
 
     if (user.isSuspended) {
-      res.status(403).json({
-        status: "error",
-        message: "Your account has been suspended. Please contact support.",
-      });
+      sendError(res, 403, "Your account has been suspended. Please contact support.");
       return;
     }
 
@@ -125,19 +102,13 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       token,
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to log in.",
-    });
+    sendError(res, 500, "Failed to log in.");
   }
 };
 
 export const getMe = (req: Request, res: Response): void => {
   if (!req.user) {
-    res.status(401).json({
-      status: "error",
-      message: "Authentication required.",
-    });
+    sendError(res, 401, "Authentication required.");
     return;
   }
 
@@ -162,10 +133,7 @@ export const googleAuth = async (
   const googleClientId = env.googleClientId || process.env.GOOGLE_CLIENT_ID || "";
 
   if (!idToken || !googleClientId) {
-    res.status(401).json({
-      status: "error",
-      message: "Invalid Google authentication token.",
-    });
+    sendError(res, 401, "Invalid Google authentication token.");
     return;
   }
 
@@ -178,10 +146,7 @@ export const googleAuth = async (
     const payload = ticket.getPayload();
 
     if (!payload || !payload.email) {
-      res.status(401).json({
-        status: "error",
-        message: "Unable to verify Google account email.",
-      });
+      sendError(res, 401, "Unable to verify Google account email.");
       return;
     }
 
@@ -198,10 +163,7 @@ export const googleAuth = async (
         ...(payload.picture ? { profileImage: payload.picture } : {}),
       });
     } else if (user.isSuspended) {
-      res.status(403).json({
-        status: "error",
-        message: "Your account has been suspended. Please contact support.",
-      });
+      sendError(res, 403, "Your account has been suspended. Please contact support.");
       return;
     }
 
@@ -216,9 +178,6 @@ export const googleAuth = async (
       token,
     });
   } catch {
-    res.status(401).json({
-      status: "error",
-      message: "Google token verification failed.",
-    });
+    sendError(res, 401, "Google token verification failed.");
   }
 };

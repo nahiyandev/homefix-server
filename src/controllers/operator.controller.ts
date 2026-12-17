@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import { Appointment } from "../models/appointment.model";
 import { getSingleDoctorRatingStats } from "../utils/ratings";
+import { sendError } from "../utils/http-error";
 
 interface OperatorSummaryAgg {
   totalAppointments: number;
@@ -31,10 +32,7 @@ export const getOperatorAnalytics = async (
   res: Response
 ): Promise<void> => {
   if (!req.user) {
-    res.status(401).json({
-      status: "error",
-      message: "Authentication required.",
-    });
+    sendError(res, 401, "Authentication required.");
     return;
   }
 
@@ -194,9 +192,6 @@ export const getOperatorAnalytics = async (
       },
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to load operator analytics.",
-    });
+    sendError(res, 500, "Failed to load operator analytics.");
   }
 };

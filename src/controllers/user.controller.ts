@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { sendError } from "../utils/http-error";
 
 const isValidHttpUrl = (value: string): boolean => {
   try {
@@ -16,10 +17,7 @@ export const updateProfile = async (
   const user = req.user;
 
   if (!user) {
-    res.status(401).json({
-      status: "error",
-      message: "Authentication required.",
-    });
+    sendError(res, 401, "Authentication required.");
     return;
   }
 
@@ -29,19 +27,13 @@ export const updateProfile = async (
     typeof body.role === "string" &&
     body.role.trim().toLowerCase() !== user.role
   ) {
-    res.status(403).json({
-      status: "error",
-      message: "You are not allowed to change your account role.",
-    });
+    sendError(res, 403, "You are not allowed to change your account role.");
     return;
   }
 
   if (body.name !== undefined) {
     if (typeof body.name !== "string" || !body.name.trim()) {
-      res.status(400).json({
-        status: "error",
-        message: "Name must be a non-empty string.",
-      });
+      sendError(res, 400, "Name must be a non-empty string.");
       return;
     }
     user.name = body.name.trim();
@@ -49,10 +41,7 @@ export const updateProfile = async (
 
   if (body.bio !== undefined) {
     if (typeof body.bio !== "string") {
-      res.status(400).json({
-        status: "error",
-        message: "Bio must be a string.",
-      });
+      sendError(res, 400, "Bio must be a string.");
       return;
     }
     user.bio = body.bio.trim() || undefined;
@@ -60,10 +49,7 @@ export const updateProfile = async (
 
   if (body.phone !== undefined) {
     if (typeof body.phone !== "string") {
-      res.status(400).json({
-        status: "error",
-        message: "Phone must be a string.",
-      });
+      sendError(res, 400, "Phone must be a string.");
       return;
     }
     user.phone = body.phone.trim() || undefined;
@@ -71,18 +57,12 @@ export const updateProfile = async (
 
   if (body.profileImage !== undefined) {
     if (typeof body.profileImage !== "string") {
-      res.status(400).json({
-        status: "error",
-        message: "Profile image must be a valid URL string.",
-      });
+      sendError(res, 400, "Profile image must be a valid URL string.");
       return;
     }
     const trimmedUrl = body.profileImage.trim();
     if (trimmedUrl && !isValidHttpUrl(trimmedUrl)) {
-      res.status(400).json({
-        status: "error",
-        message: "Profile image must be a valid http or https URL.",
-      });
+      sendError(res, 400, "Profile image must be a valid http or https URL.");
       return;
     }
     user.profileImage = trimmedUrl || undefined;
@@ -91,10 +71,7 @@ export const updateProfile = async (
   if (user.role === "operator") {
     if (body.department !== undefined) {
       if (typeof body.department !== "string") {
-        res.status(400).json({
-          status: "error",
-          message: "Department must be a string.",
-        });
+        sendError(res, 400, "Department must be a string.");
         return;
       }
       user.department = body.department.trim() || undefined;
@@ -102,10 +79,7 @@ export const updateProfile = async (
 
     if (body.clinic !== undefined) {
       if (typeof body.clinic !== "string") {
-        res.status(400).json({
-          status: "error",
-          message: "Clinic must be a string.",
-        });
+        sendError(res, 400, "Clinic must be a string.");
         return;
       }
       user.clinic = body.clinic.trim() || undefined;
@@ -113,10 +87,7 @@ export const updateProfile = async (
 
     if (body.location !== undefined) {
       if (typeof body.location !== "string") {
-        res.status(400).json({
-          status: "error",
-          message: "Location must be a string.",
-        });
+        sendError(res, 400, "Location must be a string.");
         return;
       }
       user.location = body.location.trim() || undefined;
@@ -124,10 +95,7 @@ export const updateProfile = async (
 
     if (body.licenseNumber !== undefined) {
       if (typeof body.licenseNumber !== "string") {
-        res.status(400).json({
-          status: "error",
-          message: "License number must be a string.",
-        });
+        sendError(res, 400, "License number must be a string.");
         return;
       }
       user.licenseNumber = body.licenseNumber.trim() || undefined;
@@ -136,10 +104,7 @@ export const updateProfile = async (
     if (body.consultationFee !== undefined && body.consultationFee !== "") {
       const fee = Number(body.consultationFee);
       if (!Number.isFinite(fee) || fee <= 0) {
-        res.status(400).json({
-          status: "error",
-          message: "Consultation fee must be a positive number.",
-        });
+        sendError(res, 400, "Consultation fee must be a positive number.");
         return;
       }
       user.consultationFee = fee;
@@ -154,9 +119,6 @@ export const updateProfile = async (
       user: user.toPublicUser(),
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to update profile.",
-    });
+    sendError(res, 500, "Failed to update profile.");
   }
 };

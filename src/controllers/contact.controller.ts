@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import { ContactMessage } from "../models/contact.model";
 import { buildPaginatedResponse, parsePagination } from "../utils/pagination";
+import { sendError } from "../utils/http-error";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -16,34 +17,22 @@ export const createContactMessage = async (
   const message = typeof body.message === "string" ? body.message.trim() : "";
 
   if (!name || name.length < 2) {
-    res.status(400).json({
-      status: "error",
-      message: "Please enter your name.",
-    });
+    sendError(res, 400, "Please enter your name.");
     return;
   }
 
   if (!email || !EMAIL_PATTERN.test(email)) {
-    res.status(400).json({
-      status: "error",
-      message: "Please enter a valid email address.",
-    });
+    sendError(res, 400, "Please enter a valid email address.");
     return;
   }
 
   if (!subject || subject.length < 2) {
-    res.status(400).json({
-      status: "error",
-      message: "Please enter a subject for your message.",
-    });
+    sendError(res, 400, "Please enter a subject for your message.");
     return;
   }
 
   if (!message || message.length < 5) {
-    res.status(400).json({
-      status: "error",
-      message: "Please write a message with at least 5 characters.",
-    });
+    sendError(res, 400, "Please write a message with at least 5 characters.");
     return;
   }
 
@@ -67,10 +56,7 @@ export const createContactMessage = async (
       },
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to save contact message.",
-    });
+    sendError(res, 500, "Failed to save contact message.");
   }
 };
 
@@ -81,7 +67,7 @@ export const getAdminContacts = async (
   try {
     const pagination = parsePagination(req.query);
     if (!pagination.ok) {
-      res.status(400).json(pagination.error);
+      sendError(res, 400, pagination.error.message, "VALIDATION_ERROR");
       return;
     }
     const { page, pageSize, skip } = pagination;
@@ -110,9 +96,6 @@ export const getAdminContacts = async (
       )
     );
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to load contact messages.",
-    });
+    sendError(res, 500, "Failed to load contact messages.");
   }
 };

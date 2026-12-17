@@ -6,16 +6,14 @@ import {
   getDoctorRatingStatsMap,
   getSingleDoctorRatingStats,
 } from "../utils/ratings";
+import { sendError } from "../utils/http-error";
 
 export const getMyWishlist = async (
   req: Request,
   res: Response
 ): Promise<void> => {
   if (!req.user) {
-    res.status(401).json({
-      status: "error",
-      message: "Authentication required.",
-    });
+    sendError(res, 401, "Authentication required.");
     return;
   }
 
@@ -47,10 +45,7 @@ export const getMyWishlist = async (
       doctors,
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to load saved specialists.",
-    });
+    sendError(res, 500, "Failed to load saved specialists.");
   }
 };
 
@@ -59,10 +54,7 @@ export const addToWishlist = async (
   res: Response
 ): Promise<void> => {
   if (!req.user) {
-    res.status(401).json({
-      status: "error",
-      message: "Authentication required.",
-    });
+    sendError(res, 401, "Authentication required.");
     return;
   }
 
@@ -70,10 +62,7 @@ export const addToWishlist = async (
     typeof req.params.doctorId === "string" ? req.params.doctorId.trim() : "";
 
   if (!mongoose.Types.ObjectId.isValid(doctorId)) {
-    res.status(404).json({
-      status: "error",
-      message: "Specialist not found.",
-    });
+    sendError(res, 404, "Specialist not found.");
     return;
   }
 
@@ -86,10 +75,7 @@ export const addToWishlist = async (
     });
 
     if (!doctor) {
-      res.status(404).json({
-        status: "error",
-        message: "Verified specialist not found.",
-      });
+      sendError(res, 404, "Verified specialist not found.");
       return;
     }
 
@@ -135,10 +121,7 @@ export const addToWishlist = async (
       return;
     }
 
-    res.status(500).json({
-      status: "error",
-      message: "Failed to save specialist to wishlist.",
-    });
+    sendError(res, 500, "Failed to save specialist to wishlist.");
   }
 };
 
@@ -147,10 +130,7 @@ export const removeFromWishlist = async (
   res: Response
 ): Promise<void> => {
   if (!req.user) {
-    res.status(401).json({
-      status: "error",
-      message: "Authentication required.",
-    });
+    sendError(res, 401, "Authentication required.");
     return;
   }
 
@@ -158,10 +138,7 @@ export const removeFromWishlist = async (
     typeof req.params.doctorId === "string" ? req.params.doctorId.trim() : "";
 
   if (!mongoose.Types.ObjectId.isValid(doctorId)) {
-    res.status(404).json({
-      status: "error",
-      message: "Specialist not found.",
-    });
+    sendError(res, 404, "Specialist not found.");
     return;
   }
 
@@ -177,9 +154,6 @@ export const removeFromWishlist = async (
       doctorId,
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to remove specialist from wishlist.",
-    });
+    sendError(res, 500, "Failed to remove specialist from wishlist.");
   }
 };

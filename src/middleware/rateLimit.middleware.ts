@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
+import { sendError } from "../utils/http-error";
 
 interface RateLimiterOptions {
   maxRequests: number;
@@ -26,12 +27,8 @@ export const createUserRateLimiter = (options: RateLimiterOptions) => {
       );
 
       res.setHeader("Retry-After", String(retryAfterSeconds));
-      res.status(429).json({
-        status: "error",
-        message:
-          message ||
-          "Rate limit exceeded. Please wait a little and try again.",
-      });
+      sendError(res, 429, message ||
+          "Rate limit exceeded. Please wait a little and try again.");
       return;
     }
 

@@ -11,6 +11,7 @@ import {
   normalizeDateToUtcMidnight,
   parseTimeToMinutes,
 } from "../utils/time";
+import { sendError } from "../utils/http-error";
 
 const escapeRegex = (value: string): string => {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -122,11 +123,7 @@ export const getDoctors = async (
         !rawSort ||
         !ALLOWED_DOCTOR_SORTS.includes(rawSort as DoctorSort)
       ) {
-        res.status(400).json({
-          status: "error",
-          code: "VALIDATION_ERROR",
-          message: `Invalid sort value. Allowed values: ${ALLOWED_DOCTOR_SORTS.join(", ")}.`,
-        });
+        sendError(res, 400, `Invalid sort value. Allowed values: ${ALLOWED_DOCTOR_SORTS.join(", ")}.`, "VALIDATION_ERROR");
         return;
       }
       sortParam = rawSort as DoctorSort;
@@ -134,7 +131,7 @@ export const getDoctors = async (
 
     const pagination = parsePagination(req.query);
     if (!pagination.ok) {
-      res.status(400).json(pagination.error);
+      sendError(res, 400, pagination.error.message, "VALIDATION_ERROR");
       return;
     }
     const { page, pageSize, skip } = pagination;
@@ -218,10 +215,7 @@ export const getDoctors = async (
         )
       );
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to load specialists.",
-    });
+    sendError(res, 500, "Failed to load specialists.");
   }
 };
 
@@ -248,10 +242,7 @@ export const getFeaturedDoctors = async (
       doctors: docs.map(formatAggregatedDoctor),
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to load featured specialists.",
-    });
+    sendError(res, 500, "Failed to load featured specialists.");
   }
 };
 
@@ -290,10 +281,7 @@ export const getDepartments = async (
       departments: rows,
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to load departments.",
-    });
+    sendError(res, 500, "Failed to load departments.");
   }
 };
 
@@ -304,10 +292,7 @@ export const getDoctorById = async (
   const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
 
   if (!mongoose.Types.ObjectId.isValid(id)) {
-    res.status(404).json({
-      status: "error",
-      message: "Specialist not found.",
-    });
+    sendError(res, 404, "Specialist not found.");
     return;
   }
 
@@ -320,10 +305,7 @@ export const getDoctorById = async (
     });
 
     if (!doctor) {
-      res.status(404).json({
-        status: "error",
-        message: "Specialist not found.",
-      });
+      sendError(res, 404, "Specialist not found.");
       return;
     }
 
@@ -336,10 +318,7 @@ export const getDoctorById = async (
       doctor: doctor.toPublicDoctor(ratingStats),
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to load specialist profile.",
-    });
+    sendError(res, 500, "Failed to load specialist profile.");
   }
 };
 
@@ -350,10 +329,7 @@ export const getDoctorPublicSlots = async (
   const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
 
   if (!mongoose.Types.ObjectId.isValid(id)) {
-    res.status(404).json({
-      status: "error",
-      message: "Specialist not found.",
-    });
+    sendError(res, 404, "Specialist not found.");
     return;
   }
 
@@ -366,10 +342,7 @@ export const getDoctorPublicSlots = async (
     });
 
     if (!doctor) {
-      res.status(404).json({
-        status: "error",
-        message: "Verified specialist not found.",
-      });
+      sendError(res, 404, "Verified specialist not found.");
       return;
     }
 
@@ -390,10 +363,7 @@ export const getDoctorPublicSlots = async (
     if (dateParam) {
       const normalized = normalizeDateToUtcMidnight(dateParam);
       if (!normalized) {
-        res.status(400).json({
-          status: "error",
-          message: "Invalid date format. Expected YYYY-MM-DD.",
-        });
+        sendError(res, 400, "Invalid date format. Expected YYYY-MM-DD.");
         return;
       }
 
@@ -449,9 +419,6 @@ export const getDoctorPublicSlots = async (
       }),
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to load specialist slots.",
-    });
+    sendError(res, 500, "Failed to load specialist slots.");
   }
 };

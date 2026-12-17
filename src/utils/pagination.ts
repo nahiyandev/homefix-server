@@ -25,7 +25,6 @@ export interface PaginatedResponse<T> {
 }
 
 export interface ValidationErrorBody {
-  status: "error";
   code: "VALIDATION_ERROR";
   message: string;
 }
@@ -50,7 +49,6 @@ const parsePositiveInteger = (
     return {
       ok: false,
       error: {
-        status: "error",
         code: "VALIDATION_ERROR",
         message: `${fieldName} must be a positive integer.`,
       },
@@ -63,7 +61,6 @@ const parsePositiveInteger = (
     return {
       ok: false,
       error: {
-        status: "error",
         code: "VALIDATION_ERROR",
         message: `${fieldName} must be at least 1.`,
       },
@@ -74,7 +71,6 @@ const parsePositiveInteger = (
     return {
       ok: false,
       error: {
-        status: "error",
         code: "VALIDATION_ERROR",
         message: `${fieldName} cannot exceed ${maxValue}.`,
       },

@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import { Appointment } from "../models/appointment.model";
 import { Review } from "../models/review.model";
 import { User } from "../models/user.model";
+import { sendError } from "../utils/http-error";
 
 export const getPublicAnalytics = async (
   _req: Request,
@@ -39,9 +40,6 @@ export const getPublicAnalytics = async (
       },
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to load platform analytics.",
-    });
+    sendError(res, 500, "Failed to load platform analytics.");
   }
 };

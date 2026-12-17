@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import multer from "multer";
 import { env } from "../config/env";
+import { sendError } from "../utils/http-error";
 
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024; // 2 MB
 const ALLOWED_MIME_TYPES = new Set([
@@ -39,26 +40,17 @@ export const handleAvatarUploadMiddleware = (
 
     if (err instanceof multer.MulterError) {
       if (err.code === "LIMIT_FILE_SIZE") {
-        res.status(400).json({
-          status: "error",
-          message: "Avatar image must be 2 MB or smaller.",
-        });
+        sendError(res, 400, "Avatar image must be 2 MB or smaller.");
         return;
       }
 
-      res.status(400).json({
-        status: "error",
-        message: err.message || "Invalid file upload.",
-      });
+      sendError(res, 400, err.message || "Invalid file upload.");
       return;
     }
 
     const message =
       err instanceof Error ? err.message : "Invalid image file.";
-    res.status(400).json({
-      status: "error",
-      message,
-    });
+    sendError(res, 400, message);
   });
 };
 
@@ -78,20 +70,13 @@ export const uploadAvatar = async (
   res: Response
 ): Promise<void> => {
   if (!req.file) {
-    res.status(400).json({
-      status: "error",
-      message: "Please provide an image file under the 'avatar' field.",
-    });
+    sendError(res, 400, "Please provide an image file under the 'avatar' field.");
     return;
   }
 
   const apiKey = env.imgbbApiKey || process.env.IMGBB_API_KEY || "";
   if (!apiKey) {
-    res.status(503).json({
-      status: "error",
-      message:
-        "Avatar upload service is not configured. Set IMGBB_API_KEY in server .env.",
-    });
+    sendError(res, 503, "Avatar upload service is not configured. Set IMGBB_API_KEY in server .env.");
     return;
   }
 
@@ -111,20 +96,13 @@ export const uploadAvatar = async (
     const payload = (await imgbbRes.json()) as ImgBBResponse;
 
     if (!imgbbRes.ok || !payload.success || !payload.data) {
-      res.status(502).json({
-        status: "error",
-        message:
-          payload.error?.message || "Failed to upload image to ImgBB.",
-      });
+      sendError(res, 502, payload.error?.message || "Failed to upload image to ImgBB.");
       return;
     }
 
     const hostedUrl = payload.data.display_url || payload.data.url;
     if (!hostedUrl) {
-      res.status(502).json({
-        status: "error",
-        message: "Image upload succeeded but did not return a hosted URL.",
-      });
+      sendError(res, 502, "Image upload succeeded but did not return a hosted URL.");
       return;
     }
 
@@ -133,9 +111,6 @@ export const uploadAvatar = async (
       url: hostedUrl,
     });
   } catch {
-    res.status(502).json({
-      status: "error",
-      message: "Unable to reach ImgBB upload service. Please try again.",
-    });
+    sendError(res, 502, "Unable to reach ImgBB upload service. Please try again.");
   }
 };

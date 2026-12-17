@@ -11,6 +11,7 @@ import {
   getUtcDayRange,
   normalizeDateToUtcMidnight,
 } from "../utils/time";
+import { sendError } from "../utils/http-error";
 
 const DOCTOR_PUBLIC_SELECT =
   "name department clinic consultationFee location profileImage isVerified";
@@ -144,17 +145,14 @@ export const getMyAppointments = async (
   res: Response
 ): Promise<void> => {
   if (!req.user) {
-    res.status(401).json({
-      status: "error",
-      message: "Authentication required.",
-    });
+    sendError(res, 401, "Authentication required.");
     return;
   }
 
   try {
     const pagination = parsePagination(req.query);
     if (!pagination.ok) {
-      res.status(400).json(pagination.error);
+      sendError(res, 400, pagination.error.message, "VALIDATION_ERROR");
       return;
     }
     const { page, pageSize, skip } = pagination;
@@ -213,10 +211,7 @@ export const getMyAppointments = async (
       )
     );
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to load appointments.",
-    });
+    sendError(res, 500, "Failed to load appointments.");
   }
 };
 
@@ -225,19 +220,13 @@ export const cancelMyAppointment = async (
   res: Response
 ): Promise<void> => {
   if (!req.user) {
-    res.status(401).json({
-      status: "error",
-      message: "Authentication required.",
-    });
+    sendError(res, 401, "Authentication required.");
     return;
   }
 
   const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
   if (!mongoose.Types.ObjectId.isValid(id)) {
-    res.status(404).json({
-      status: "error",
-      message: "Appointment not found.",
-    });
+    sendError(res, 404, "Appointment not found.");
     return;
   }
 
@@ -245,18 +234,12 @@ export const cancelMyAppointment = async (
     const appointment = await Appointment.findById(id);
 
     if (!appointment) {
-      res.status(404).json({
-        status: "error",
-        message: "Appointment not found.",
-      });
+      sendError(res, 404, "Appointment not found.");
       return;
     }
 
     if (String(appointment.patient) !== String(req.user._id)) {
-      res.status(403).json({
-        status: "error",
-        message: "Forbidden. You can only cancel your own appointments.",
-      });
+      sendError(res, 403, "Forbidden. You can only cancel your own appointments.");
       return;
     }
 
@@ -264,10 +247,7 @@ export const cancelMyAppointment = async (
       appointment.status !== "Pending" &&
       appointment.status !== "Confirmed"
     ) {
-      res.status(400).json({
-        status: "error",
-        message: `Cannot cancel an appointment that is already ${appointment.status}.`,
-      });
+      sendError(res, 400, `Cannot cancel an appointment that is already ${appointment.status}.`);
       return;
     }
 
@@ -290,10 +270,7 @@ export const cancelMyAppointment = async (
       ),
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to cancel appointment.",
-    });
+    sendError(res, 500, "Failed to cancel appointment.");
   }
 };
 
@@ -302,17 +279,14 @@ export const getDoctorAppointments = async (
   res: Response
 ): Promise<void> => {
   if (!req.user) {
-    res.status(401).json({
-      status: "error",
-      message: "Authentication required.",
-    });
+    sendError(res, 401, "Authentication required.");
     return;
   }
 
   try {
     const pagination = parsePagination(req.query);
     if (!pagination.ok) {
-      res.status(400).json(pagination.error);
+      sendError(res, 400, pagination.error.message, "VALIDATION_ERROR");
       return;
     }
     const { page, pageSize, skip } = pagination;
@@ -387,10 +361,7 @@ export const getDoctorAppointments = async (
       )
     );
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to load patient appointments.",
-    });
+    sendError(res, 500, "Failed to load patient appointments.");
   }
 };
 
@@ -399,19 +370,13 @@ export const updateAppointmentStatus = async (
   res: Response
 ): Promise<void> => {
   if (!req.user) {
-    res.status(401).json({
-      status: "error",
-      message: "Authentication required.",
-    });
+    sendError(res, 401, "Authentication required.");
     return;
   }
 
   const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
   if (!mongoose.Types.ObjectId.isValid(id)) {
-    res.status(404).json({
-      status: "error",
-      message: "Appointment not found.",
-    });
+    sendError(res, 404, "Appointment not found.");
     return;
   }
 
@@ -419,10 +384,7 @@ export const updateAppointmentStatus = async (
   const nextStatus = typeof body.status === "string" ? body.status.trim() : "";
 
   if (nextStatus !== "Confirmed" && nextStatus !== "Completed") {
-    res.status(400).json({
-      status: "error",
-      message: "Status must be either 'Confirmed' or 'Completed'.",
-    });
+    sendError(res, 400, "Status must be either 'Confirmed' or 'Completed'.");
     return;
   }
 
@@ -430,34 +392,22 @@ export const updateAppointmentStatus = async (
     const appointment = await Appointment.findById(id);
 
     if (!appointment) {
-      res.status(404).json({
-        status: "error",
-        message: "Appointment not found.",
-      });
+      sendError(res, 404, "Appointment not found.");
       return;
     }
 
     if (String(appointment.doctor) !== String(req.user._id)) {
-      res.status(403).json({
-        status: "error",
-        message: "Forbidden. You can only update your own appointments.",
-      });
+      sendError(res, 403, "Forbidden. You can only update your own appointments.");
       return;
     }
 
     if (appointment.status === "Cancelled") {
-      res.status(400).json({
-        status: "error",
-        message: "Cancelled appointments cannot be updated.",
-      });
+      sendError(res, 400, "Cancelled appointments cannot be updated.");
       return;
     }
 
     if (nextStatus === "Confirmed" && appointment.paymentStatus !== "Paid") {
-      res.status(400).json({
-        status: "error",
-        message: "Appointment must be paid before it can be confirmed.",
-      });
+      sendError(res, 400, "Appointment must be paid before it can be confirmed.");
       return;
     }
 
@@ -477,10 +427,7 @@ export const updateAppointmentStatus = async (
       ),
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to update appointment status.",
-    });
+    sendError(res, 500, "Failed to update appointment status.");
   }
 };
 
@@ -489,19 +436,13 @@ export const createAppointmentPrescription = async (
   res: Response
 ): Promise<void> => {
   if (!req.user) {
-    res.status(401).json({
-      status: "error",
-      message: "Authentication required.",
-    });
+    sendError(res, 401, "Authentication required.");
     return;
   }
 
   const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
   if (!mongoose.Types.ObjectId.isValid(id)) {
-    res.status(404).json({
-      status: "error",
-      message: "Appointment not found.",
-    });
+    sendError(res, 404, "Appointment not found.");
     return;
   }
 
@@ -510,10 +451,7 @@ export const createAppointmentPrescription = async (
   const advice = typeof body.advice === "string" ? body.advice.trim() : "";
 
   if (!Array.isArray(rawMedicines) || rawMedicines.length === 0) {
-    res.status(400).json({
-      status: "error",
-      message: "At least one medicine entry is required.",
-    });
+    sendError(res, 400, "At least one medicine entry is required.");
     return;
   }
 
@@ -522,10 +460,7 @@ export const createAppointmentPrescription = async (
 
   for (const item of rawMedicines) {
     if (typeof item !== "object" || item === null) {
-      res.status(400).json({
-        status: "error",
-        message: "Each medicine must include name, dosage, and duration.",
-      });
+      sendError(res, 400, "Each medicine must include name, dosage, and duration.");
       return;
     }
 
@@ -537,10 +472,7 @@ export const createAppointmentPrescription = async (
       typeof record.duration === "string" ? record.duration.trim() : "";
 
     if (!name || !dosage || !duration) {
-      res.status(400).json({
-        status: "error",
-        message: "Each medicine must include name, dosage, and duration.",
-      });
+      sendError(res, 400, "Each medicine must include name, dosage, and duration.");
       return;
     }
 
@@ -551,28 +483,17 @@ export const createAppointmentPrescription = async (
     const appointment = await Appointment.findById(id);
 
     if (!appointment) {
-      res.status(404).json({
-        status: "error",
-        message: "Appointment not found.",
-      });
+      sendError(res, 404, "Appointment not found.");
       return;
     }
 
     if (String(appointment.doctor) !== String(req.user._id)) {
-      res.status(403).json({
-        status: "error",
-        message:
-          "Forbidden. You can only write prescriptions for your own appointments.",
-      });
+      sendError(res, 403, "Forbidden. You can only write prescriptions for your own appointments.");
       return;
     }
 
     if (appointment.status !== "Completed") {
-      res.status(400).json({
-        status: "error",
-        message:
-          "Prescriptions can only be written after the appointment is marked Completed.",
-      });
+      sendError(res, 400, "Prescriptions can only be written after the appointment is marked Completed.");
       return;
     }
 
@@ -589,10 +510,7 @@ export const createAppointmentPrescription = async (
       prescription: formatPrescription(prescription),
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to save prescription.",
-    });
+    sendError(res, 500, "Failed to save prescription.");
   }
 };
 
@@ -601,10 +519,7 @@ export const createAppointment = async (
   res: Response
 ): Promise<void> => {
   if (!req.user) {
-    res.status(401).json({
-      status: "error",
-      message: "Authentication required.",
-    });
+    sendError(res, 401, "Authentication required.");
     return;
   }
 
@@ -618,18 +533,12 @@ export const createAppointment = async (
   const dateInput = normalizeDateToUtcMidnight(body.date);
 
   if (!doctorId || !mongoose.Types.ObjectId.isValid(doctorId)) {
-    res.status(400).json({
-      status: "error",
-      message: "Please provide a valid specialist ID.",
-    });
+    sendError(res, 400, "Please provide a valid specialist ID.");
     return;
   }
 
   if (!slotId && !slotTimeRaw) {
-    res.status(400).json({
-      status: "error",
-      message: "Please select a consultation slot.",
-    });
+    sendError(res, 400, "Please select a consultation slot.");
     return;
   }
 
@@ -643,10 +552,7 @@ export const createAppointment = async (
     });
 
     if (!doctor) {
-      res.status(400).json({
-        status: "error",
-        message: "Selected specialist is not available for booking.",
-      });
+      sendError(res, 400, "Selected specialist is not available for booking.");
       return;
     }
 
@@ -655,10 +561,7 @@ export const createAppointment = async (
 
     if (slotId) {
       if (!mongoose.Types.ObjectId.isValid(slotId)) {
-        res.status(404).json({
-          status: "error",
-          message: "Selected slot was not found.",
-        });
+        sendError(res, 404, "Selected slot was not found.");
         return;
       }
 
@@ -668,10 +571,7 @@ export const createAppointment = async (
       });
 
       if (!existingSlot) {
-        res.status(404).json({
-          status: "error",
-          message: "Selected slot does not belong to this specialist.",
-        });
+        sendError(res, 404, "Selected slot does not belong to this specialist.");
         return;
       }
 
@@ -680,29 +580,20 @@ export const createAppointment = async (
         existingSlot.date.toISOString().slice(0, 10) !==
           dateInput.toISOString().slice(0, 10)
       ) {
-        res.status(400).json({
-          status: "error",
-          message: "Selected slot does not match the chosen date.",
-        });
+        sendError(res, 400, "Selected slot does not match the chosen date.");
         return;
       }
 
       const todayUtc = getTodayUtcMidnight();
       if (existingSlot.date.getTime() < todayUtc.getTime()) {
-        res.status(400).json({
-          status: "error",
-          message: "Cannot book a slot in the past.",
-        });
+        sendError(res, 400, "Cannot book a slot in the past.");
         return;
       }
 
       targetSlotId = existingSlot._id as mongoose.Types.ObjectId;
     } else {
       if (!dateInput) {
-        res.status(400).json({
-          status: "error",
-          message: "Please provide a valid date for the selected slot time.",
-        });
+        sendError(res, 400, "Please provide a valid date for the selected slot time.");
         return;
       }
 
@@ -714,10 +605,7 @@ export const createAppointment = async (
       });
 
       if (!existingSlot) {
-        res.status(404).json({
-          status: "error",
-          message: "No matching slot found for this specialist on that date.",
-        });
+        sendError(res, 404, "No matching slot found for this specialist on that date.");
         return;
       }
 
@@ -738,10 +626,7 @@ export const createAppointment = async (
     );
 
     if (!reservedSlot) {
-      res.status(409).json({
-        status: "error",
-        message: "This slot is already booked, please choose another",
-      });
+      sendError(res, 409, "This slot is already booked, please choose another", "SLOT_ALREADY_BOOKED");
       return;
     }
 
@@ -754,10 +639,7 @@ export const createAppointment = async (
     });
 
     if (existingConfirmed) {
-      res.status(409).json({
-        status: "error",
-        message: "This slot is already booked, please choose another",
-      });
+      sendError(res, 409, "This slot is already booked, please choose another", "SLOT_ALREADY_BOOKED");
       return;
     }
 
@@ -801,20 +683,14 @@ export const createAppointment = async (
         "code" in createError &&
         (createError as { code?: number }).code === 11000
       ) {
-        res.status(409).json({
-          status: "error",
-          message: "This slot is already booked, please choose another",
-        });
+        sendError(res, 409, "This slot is already booked, please choose another", "SLOT_ALREADY_BOOKED");
         return;
       }
 
       throw createError;
     }
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to create appointment.",
-    });
+    sendError(res, 500, "Failed to create appointment.");
   }
 };
 
@@ -823,19 +699,13 @@ export const getAppointmentById = async (
   res: Response
 ): Promise<void> => {
   if (!req.user) {
-    res.status(401).json({
-      status: "error",
-      message: "Authentication required.",
-    });
+    sendError(res, 401, "Authentication required.");
     return;
   }
 
   const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
   if (!mongoose.Types.ObjectId.isValid(id)) {
-    res.status(404).json({
-      status: "error",
-      message: "Appointment not found.",
-    });
+    sendError(res, 404, "Appointment not found.");
     return;
   }
 
@@ -846,10 +716,7 @@ export const getAppointmentById = async (
     );
 
     if (!appointment) {
-      res.status(404).json({
-        status: "error",
-        message: "Appointment not found.",
-      });
+      sendError(res, 404, "Appointment not found.");
       return;
     }
 
@@ -866,10 +733,7 @@ export const getAppointmentById = async (
       req.user.role === "admin";
 
     if (!isOwner) {
-      res.status(403).json({
-        status: "error",
-        message: "Forbidden. You do not have access to this appointment.",
-      });
+      sendError(res, 403, "Forbidden. You do not have access to this appointment.");
       return;
     }
 
@@ -880,9 +744,6 @@ export const getAppointmentById = async (
       ),
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to load appointment details.",
-    });
+    sendError(res, 500, "Failed to load appointment details.");
   }
 };

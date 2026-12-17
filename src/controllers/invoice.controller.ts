@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import PDFDocument from "pdfkit";
 import { Appointment } from "../models/appointment.model";
 import { Transaction } from "../models/transaction.model";
+import { sendError } from "../utils/http-error";
 
 interface PopulatedUser {
   _id: mongoose.Types.ObjectId;
@@ -27,10 +28,7 @@ export const downloadPaymentInvoice = async (
   res: Response
 ): Promise<void> => {
   if (!req.user) {
-    res.status(401).json({
-      status: "error",
-      message: "Authentication required.",
-    });
+    sendError(res, 401, "Authentication required.");
     return;
   }
 
@@ -40,10 +38,7 @@ export const downloadPaymentInvoice = async (
       : "";
 
   if (!mongoose.Types.ObjectId.isValid(appointmentId)) {
-    res.status(404).json({
-      status: "error",
-      message: "Appointment not found.",
-    });
+    sendError(res, 404, "Appointment not found.");
     return;
   }
 
@@ -53,10 +48,7 @@ export const downloadPaymentInvoice = async (
       .populate("doctor", "name department clinic location");
 
     if (!appointment) {
-      res.status(404).json({
-        status: "error",
-        message: "Appointment not found.",
-      });
+      sendError(res, 404, "Appointment not found.");
       return;
     }
 
@@ -65,18 +57,12 @@ export const downloadPaymentInvoice = async (
     const ownerId = patientObj ? String(patientObj._id) : String(appointment.patient);
 
     if (ownerId !== String(req.user._id)) {
-      res.status(403).json({
-        status: "error",
-        message: "Forbidden. You can only download invoices for your own appointments.",
-      });
+      sendError(res, 403, "Forbidden. You can only download invoices for your own appointments.");
       return;
     }
 
     if (appointment.paymentStatus !== "Paid") {
-      res.status(400).json({
-        status: "error",
-        message: "Invoice download is only available for paid appointments.",
-      });
+      sendError(res, 400, "Invoice download is only available for paid appointments.");
       return;
     }
 
@@ -241,10 +227,7 @@ export const downloadPaymentInvoice = async (
     doc.end();
   } catch {
     if (!res.headersSent) {
-      res.status(500).json({
-        status: "error",
-        message: "Failed to generate PDF invoice.",
-      });
+      sendError(res, 500, "Failed to generate PDF invoice.");
     }
   }
 };

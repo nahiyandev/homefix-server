@@ -4,6 +4,7 @@ import { Appointment } from "../models/appointment.model";
 import { Transaction } from "../models/transaction.model";
 import { USER_ROLES, User, type UserRole } from "../models/user.model";
 import { buildPaginatedResponse, parsePagination } from "../utils/pagination";
+import { sendError } from "../utils/http-error";
 
 const escapeRegex = (value: string): string => {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -149,10 +150,7 @@ export const getAdminAnalytics = async (
       },
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to load platform analytics.",
-    });
+    sendError(res, 500, "Failed to load platform analytics.");
   }
 };
 
@@ -163,7 +161,7 @@ export const getPendingDoctors = async (
   try {
     const pagination = parsePagination(req.query);
     if (!pagination.ok) {
-      res.status(400).json(pagination.error);
+      sendError(res, 400, pagination.error.message, "VALIDATION_ERROR");
       return;
     }
     const { page, pageSize, skip } = pagination;
@@ -221,10 +219,7 @@ export const getPendingDoctors = async (
       )
     );
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to load pending doctor verifications.",
-    });
+    sendError(res, 500, "Failed to load pending doctor verifications.");
   }
 };
 
@@ -234,19 +229,13 @@ export const verifyDoctor = async (
 ): Promise<void> => {
   const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
   if (!mongoose.Types.ObjectId.isValid(id)) {
-    res.status(404).json({
-      status: "error",
-      message: "Doctor account not found.",
-    });
+    sendError(res, 404, "Doctor account not found.");
     return;
   }
 
   const body = (req.body ?? {}) as Record<string, unknown>;
   if (typeof body.verified !== "boolean") {
-    res.status(400).json({
-      status: "error",
-      message: "The 'verified' field must be a boolean.",
-    });
+    sendError(res, 400, "The 'verified' field must be a boolean.");
     return;
   }
 
@@ -257,18 +246,12 @@ export const verifyDoctor = async (
     const target = await User.findById(id);
 
     if (!target) {
-      res.status(404).json({
-        status: "error",
-        message: "Doctor account not found.",
-      });
+      sendError(res, 404, "Doctor account not found.");
       return;
     }
 
     if (target.role !== "operator") {
-      res.status(400).json({
-        status: "error",
-        message: "Only operator (doctor) accounts can be verified.",
-      });
+      sendError(res, 400, "Only operator (doctor) accounts can be verified.");
       return;
     }
 
@@ -287,10 +270,7 @@ export const verifyDoctor = async (
       user: target.toPublicUser(),
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to update verification status.",
-    });
+    sendError(res, 500, "Failed to update verification status.");
   }
 };
 
@@ -301,7 +281,7 @@ export const getAdminUsers = async (
   try {
     const pagination = parsePagination(req.query);
     if (!pagination.ok) {
-      res.status(400).json(pagination.error);
+      sendError(res, 400, pagination.error.message, "VALIDATION_ERROR");
       return;
     }
     const { page, pageSize, skip } = pagination;
@@ -338,10 +318,7 @@ export const getAdminUsers = async (
       )
     );
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to load users.",
-    });
+    sendError(res, 500, "Failed to load users.");
   }
 };
 
@@ -350,27 +327,18 @@ export const updateUserRole = async (
   res: Response
 ): Promise<void> => {
   if (!req.user) {
-    res.status(401).json({
-      status: "error",
-      message: "Authentication required.",
-    });
+    sendError(res, 401, "Authentication required.");
     return;
   }
 
   const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
   if (!mongoose.Types.ObjectId.isValid(id)) {
-    res.status(404).json({
-      status: "error",
-      message: "User not found.",
-    });
+    sendError(res, 404, "User not found.");
     return;
   }
 
   if (String(req.user._id) === id) {
-    res.status(400).json({
-      status: "error",
-      message: "You cannot change your own role.",
-    });
+    sendError(res, 400, "You cannot change your own role.");
     return;
   }
 
@@ -379,10 +347,7 @@ export const updateUserRole = async (
     typeof body.role === "string" ? body.role.trim().toLowerCase() : "";
 
   if (!USER_ROLES.includes(nextRole as UserRole)) {
-    res.status(400).json({
-      status: "error",
-      message: "Role must be 'patient', 'operator', or 'admin'.",
-    });
+    sendError(res, 400, "Role must be 'patient', 'operator', or 'admin'.");
     return;
   }
 
@@ -390,10 +355,7 @@ export const updateUserRole = async (
     const target = await User.findById(id);
 
     if (!target) {
-      res.status(404).json({
-        status: "error",
-        message: "User not found.",
-      });
+      sendError(res, 404, "User not found.");
       return;
     }
 
@@ -405,10 +367,7 @@ export const updateUserRole = async (
       user: target.toPublicUser(),
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to update user role.",
-    });
+    sendError(res, 500, "Failed to update user role.");
   }
 };
 
@@ -417,36 +376,24 @@ export const updateUserSuspension = async (
   res: Response
 ): Promise<void> => {
   if (!req.user) {
-    res.status(401).json({
-      status: "error",
-      message: "Authentication required.",
-    });
+    sendError(res, 401, "Authentication required.");
     return;
   }
 
   const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
   if (!mongoose.Types.ObjectId.isValid(id)) {
-    res.status(404).json({
-      status: "error",
-      message: "User not found.",
-    });
+    sendError(res, 404, "User not found.");
     return;
   }
 
   if (String(req.user._id) === id) {
-    res.status(400).json({
-      status: "error",
-      message: "You cannot suspend your own account.",
-    });
+    sendError(res, 400, "You cannot suspend your own account.");
     return;
   }
 
   const body = (req.body ?? {}) as Record<string, unknown>;
   if (typeof body.suspended !== "boolean") {
-    res.status(400).json({
-      status: "error",
-      message: "The 'suspended' field must be a boolean.",
-    });
+    sendError(res, 400, "The 'suspended' field must be a boolean.");
     return;
   }
 
@@ -454,10 +401,7 @@ export const updateUserSuspension = async (
     const target = await User.findById(id);
 
     if (!target) {
-      res.status(404).json({
-        status: "error",
-        message: "User not found.",
-      });
+      sendError(res, 404, "User not found.");
       return;
     }
 
@@ -469,10 +413,7 @@ export const updateUserSuspension = async (
       user: target.toPublicUser(),
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to update suspension status.",
-    });
+    sendError(res, 500, "Failed to update suspension status.");
   }
 };
 
@@ -483,7 +424,7 @@ export const getAdminTransactions = async (
   try {
     const pagination = parsePagination(req.query);
     if (!pagination.ok) {
-      res.status(400).json(pagination.error);
+      sendError(res, 400, pagination.error.message, "VALIDATION_ERROR");
       return;
     }
     const { page, pageSize, skip } = pagination;
@@ -534,9 +475,6 @@ export const getAdminTransactions = async (
       )
     );
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to load transactions.",
-    });
+    sendError(res, 500, "Failed to load transactions.");
   }
 };

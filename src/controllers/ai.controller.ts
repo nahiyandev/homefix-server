@@ -6,6 +6,7 @@ import {
   type ChatHistoryItem,
 } from "../services/gemini.service";
 import { getDoctorRatingStatsMap } from "../utils/ratings";
+import { sendError } from "../utils/http-error";
 
 const escapeRegex = (value: string): string => {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -19,18 +20,12 @@ export const postAiChat = async (
   const message = typeof body.message === "string" ? body.message.trim() : "";
 
   if (!message) {
-    res.status(400).json({
-      status: "error",
-      message: "Please describe your symptoms before sending a message.",
-    });
+    sendError(res, 400, "Please describe your symptoms before sending a message.");
     return;
   }
 
   if (message.length > 1500) {
-    res.status(400).json({
-      status: "error",
-      message: "Message is too long. Please keep it under 1,500 characters.",
-    });
+    sendError(res, 400, "Message is too long. Please keep it under 1,500 characters.");
     return;
   }
 
@@ -60,10 +55,7 @@ export const postAiChat = async (
       error instanceof Error
         ? error.message
         : "AI Health Assistant is temporarily unavailable. Please try again.";
-    res.status(502).json({
-      status: "error",
-      message: errMsg,
-    });
+    sendError(res, 502, errMsg);
   }
 };
 
@@ -101,9 +93,6 @@ export const getAiSpecialists = async (
       doctors: formatted,
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to load recommended specialists.",
-    });
+    sendError(res, 500, "Failed to load recommended specialists.");
   }
 };

@@ -4,6 +4,7 @@ import { Appointment } from "../models/appointment.model";
 import { Review } from "../models/review.model";
 import { User } from "../models/user.model";
 import { getSingleDoctorRatingStats } from "../utils/ratings";
+import { sendError } from "../utils/http-error";
 
 interface PopulatedName {
   _id: mongoose.Types.ObjectId;
@@ -16,10 +17,7 @@ export const createReview = async (
   res: Response
 ): Promise<void> => {
   if (!req.user) {
-    res.status(401).json({
-      status: "error",
-      message: "Authentication required.",
-    });
+    sendError(res, 401, "Authentication required.");
     return;
   }
 
@@ -31,26 +29,17 @@ export const createReview = async (
     typeof body.feedback === "string" ? body.feedback.trim() : "";
 
   if (!appointmentId || !mongoose.Types.ObjectId.isValid(appointmentId)) {
-    res.status(400).json({
-      status: "error",
-      message: "Please provide a valid appointmentId.",
-    });
+    sendError(res, 400, "Please provide a valid appointmentId.");
     return;
   }
 
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
-    res.status(400).json({
-      status: "error",
-      message: "Rating must be a whole number between 1 and 5.",
-    });
+    sendError(res, 400, "Rating must be a whole number between 1 and 5.");
     return;
   }
 
   if (!feedback || feedback.length < 3) {
-    res.status(400).json({
-      status: "error",
-      message: "Please provide written feedback for your review.",
-    });
+    sendError(res, 400, "Please provide written feedback for your review.");
     return;
   }
 
@@ -58,27 +47,17 @@ export const createReview = async (
     const appointment = await Appointment.findById(appointmentId);
 
     if (!appointment) {
-      res.status(404).json({
-        status: "error",
-        message: "Appointment not found.",
-      });
+      sendError(res, 404, "Appointment not found.");
       return;
     }
 
     if (String(appointment.patient) !== String(req.user._id)) {
-      res.status(403).json({
-        status: "error",
-        message: "Forbidden. You can only review your own appointments.",
-      });
+      sendError(res, 403, "Forbidden. You can only review your own appointments.");
       return;
     }
 
     if (appointment.status !== "Completed") {
-      res.status(403).json({
-        status: "error",
-        message:
-          "Forbidden. Reviews can only be submitted after the appointment is Completed.",
-      });
+      sendError(res, 403, "Forbidden. Reviews can only be submitted after the appointment is Completed.");
       return;
     }
 
@@ -88,10 +67,7 @@ export const createReview = async (
     });
 
     if (existing) {
-      res.status(409).json({
-        status: "error",
-        message: "You have already submitted a review for this appointment.",
-      });
+      sendError(res, 409, "You have already submitted a review for this appointment.");
       return;
     }
 
@@ -125,17 +101,11 @@ export const createReview = async (
       "code" in error &&
       (error as { code?: number }).code === 11000
     ) {
-      res.status(409).json({
-        status: "error",
-        message: "You have already submitted a review for this appointment.",
-      });
+      sendError(res, 409, "You have already submitted a review for this appointment.");
       return;
     }
 
-    res.status(500).json({
-      status: "error",
-      message: "Failed to submit review.",
-    });
+    sendError(res, 500, "Failed to submit review.");
   }
 };
 
@@ -147,10 +117,7 @@ export const getDoctorReviews = async (
     typeof req.params.id === "string" ? req.params.id.trim() : "";
 
   if (!mongoose.Types.ObjectId.isValid(doctorId)) {
-    res.status(404).json({
-      status: "error",
-      message: "Specialist not found.",
-    });
+    sendError(res, 404, "Specialist not found.");
     return;
   }
 
@@ -163,10 +130,7 @@ export const getDoctorReviews = async (
     }).select("_id");
 
     if (!doctor) {
-      res.status(404).json({
-        status: "error",
-        message: "Specialist not found.",
-      });
+      sendError(res, 404, "Specialist not found.");
       return;
     }
 
@@ -194,10 +158,7 @@ export const getDoctorReviews = async (
       }),
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to load specialist reviews.",
-    });
+    sendError(res, 500, "Failed to load specialist reviews.");
   }
 };
 
@@ -229,9 +190,6 @@ export const getPublicReviews = async (
       }),
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to load patient feedback.",
-    });
+    sendError(res, 500, "Failed to load patient feedback.");
   }
 };

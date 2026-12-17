@@ -9,6 +9,7 @@ import {
   initiateSslCommerzSession,
   validateSslCommerzPayment,
 } from "../services/sslcommerz.service";
+import { sendError } from "../utils/http-error";
 
 const readParam = (req: Request, key: string): string => {
   const body = (req.body ?? {}) as Record<string, unknown>;
@@ -125,10 +126,7 @@ export const getMyPayments = async (
   res: Response
 ): Promise<void> => {
   if (!req.user) {
-    res.status(401).json({
-      status: "error",
-      message: "Authentication required.",
-    });
+    sendError(res, 401, "Authentication required.");
     return;
   }
 
@@ -151,10 +149,7 @@ export const getMyPayments = async (
       })),
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to load payment history.",
-    });
+    sendError(res, 500, "Failed to load payment history.");
   }
 };
 
@@ -163,10 +158,7 @@ export const initiatePayment = async (
   res: Response
 ): Promise<void> => {
   if (!req.user) {
-    res.status(401).json({
-      status: "error",
-      message: "Authentication required.",
-    });
+    sendError(res, 401, "Authentication required.");
     return;
   }
 
@@ -175,10 +167,7 @@ export const initiatePayment = async (
     typeof body.appointmentId === "string" ? body.appointmentId.trim() : "";
 
   if (!appointmentId || !mongoose.Types.ObjectId.isValid(appointmentId)) {
-    res.status(400).json({
-      status: "error",
-      message: "Please provide a valid appointmentId.",
-    });
+    sendError(res, 400, "Please provide a valid appointmentId.");
     return;
   }
 
@@ -186,27 +175,17 @@ export const initiatePayment = async (
     const appointment = await Appointment.findById(appointmentId);
 
     if (!appointment) {
-      res.status(404).json({
-        status: "error",
-        message: "Appointment not found.",
-      });
+      sendError(res, 404, "Appointment not found.");
       return;
     }
 
     if (String(appointment.patient) !== String(req.user._id)) {
-      res.status(403).json({
-        status: "error",
-        message: "Forbidden. You can only pay for your own appointments.",
-      });
+      sendError(res, 403, "Forbidden. You can only pay for your own appointments.");
       return;
     }
 
     if (appointment.paymentStatus === "Paid") {
-      res.status(409).json({
-        status: "error",
-        code: "BOOKING_NOT_PAYABLE",
-        message: "This appointment has already been paid.",
-      });
+      sendError(res, 409, "This appointment has already been paid.", "BOOKING_NOT_PAYABLE");
       return;
     }
 
@@ -214,11 +193,7 @@ export const initiatePayment = async (
       appointment.status === "Cancelled" ||
       appointment.status === "Completed"
     ) {
-      res.status(409).json({
-        status: "error",
-        code: "BOOKING_NOT_PAYABLE",
-        message: `Cannot pay for a ${appointment.status.toLowerCase()} appointment.`,
-      });
+      sendError(res, 409, `Cannot pay for a ${appointment.status.toLowerCase()} appointment.`, "BOOKING_NOT_PAYABLE");
       return;
     }
 
@@ -235,10 +210,7 @@ export const initiatePayment = async (
       );
 
       if (!reReserved) {
-        res.status(409).json({
-          status: "error",
-          message: "This slot is already booked, please choose another",
-        });
+        sendError(res, 409, "This slot is already booked, please choose another", "SLOT_ALREADY_BOOKED");
         return;
       }
     }
@@ -287,10 +259,7 @@ export const initiatePayment = async (
       error instanceof Error
         ? error.message
         : "Failed to initiate payment session.";
-    res.status(502).json({
-      status: "error",
-      message,
-    });
+    sendError(res, 502, message, "BAD_GATEWAY");
   }
 };
 
@@ -434,10 +403,7 @@ export const handlePaymentIpn = async (
     const appointment = await findAppointmentForCallback(tranId, appointmentId);
 
     if (!appointment) {
-      res.status(404).json({
-        status: "error",
-        message: "Appointment not found for IPN.",
-      });
+      sendError(res, 404, "Appointment not found for IPN.");
       return;
     }
 
@@ -451,10 +417,7 @@ export const handlePaymentIpn = async (
     }
 
     if (!valId) {
-      res.status(400).json({
-        status: "error",
-        message: "Missing val_id for IPN validation.",
-      });
+      sendError(res, 400, "Missing val_id for IPN validation.");
       return;
     }
 
@@ -466,10 +429,7 @@ export const handlePaymentIpn = async (
         validation.tranId !== appointment.transactionId) ||
       validation.amount + 0.01 < appointment.consultationFee
     ) {
-      res.status(400).json({
-        status: "error",
-        message: "SSLCommerz payment validation failed.",
-      });
+      sendError(res, 400, "SSLCommerz payment validation failed.");
       return;
     }
 
@@ -484,9 +444,6 @@ export const handlePaymentIpn = async (
       message: "IPN validated and payment confirmed.",
     });
   } catch {
-    res.status(500).json({
-      status: "error",
-      message: "Failed to process payment IPN.",
-    });
+    sendError(res, 500, "Failed to process payment IPN.");
   }
 };
