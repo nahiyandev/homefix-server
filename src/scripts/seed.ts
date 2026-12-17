@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { connectDatabase } from "../config/db";
+import { Appointment } from "../models/appointment.model";
 import { User, type UserRole } from "../models/user.model";
 
 interface SeedAccount {
@@ -187,6 +188,42 @@ const seedUsers = async (): Promise<void> => {
       console.log(
         `[SafeCare Seed] Created account: ${account.email} (${account.role})`
       );
+    }
+
+    // Seed one upcoming sample appointment for test patient if none exists yet
+    const [testPatient, testDoctor] = await Promise.all([
+      User.findOne({ email: "patient@safecare.com" }),
+      User.findOne({ email: "doctor@safecare.com" }),
+    ]);
+
+    if (testPatient && testDoctor) {
+      const existingAppointment = await Appointment.exists({
+        patient: testPatient._id,
+      });
+
+      if (!existingAppointment) {
+        const futureDate = new Date();
+        futureDate.setDate(futureDate.getDate() + 3);
+        futureDate.setHours(10, 0, 0, 0);
+
+        await Appointment.create({
+          patient: testPatient._id,
+          doctor: testDoctor._id,
+          date: futureDate,
+          slotTime: "10:00 AM",
+          status: "Confirmed",
+          paymentStatus: "Unpaid",
+          consultationFee: testDoctor.consultationFee ?? 800,
+        });
+
+        console.log(
+          "[SafeCare Seed] Created sample Confirmed appointment for patient@safecare.com with doctor@safecare.com"
+        );
+      } else {
+        console.log(
+          "[SafeCare Seed] Skipped sample appointment: patient@safecare.com already has appointment(s)"
+        );
+      }
     }
 
     console.log("[SafeCare Seed] Seed completed successfully.");
