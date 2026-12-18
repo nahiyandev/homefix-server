@@ -7,22 +7,43 @@ export const getDatabaseStatus = (): DatabaseStatus => {
   return mongoose.connection.readyState === 1 ? "connected" : "disconnected";
 };
 
-export const connectDatabase = async (): Promise<void> => {
-  if (!env.mongoUri) {
-    console.error(
+export interface ConnectDatabaseOptions {
+  exitOnFailure?: boolean;
+}
+
+export const connectDatabase = async (
+  options: ConnectDatabaseOptions = {}
+): Promise<void> => {
+  const { exitOnFailure = true } = options;
+
+  if (mongoose.connection.readyState === 1) {
+    return;
+  }
+
+  const mongoUri = (process.env.MONGODB_URI || env.mongoUri || "").trim();
+
+  if (!mongoUri) {
+    const err = new Error(
       "[SafeCare] Database connection failed: MONGODB_URI is not set in .env"
     );
-    process.exit(1);
+    console.error(err.message);
+    if (exitOnFailure) {
+      process.exit(1);
+    }
+    throw err;
   }
 
   try {
-    await mongoose.connect(env.mongoUri);
+    await mongoose.connect(mongoUri);
     console.log("[SafeCare] Connected to MongoDB Atlas successfully.");
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(
       `[SafeCare] Failed to connect to MongoDB Atlas: ${message}`
     );
-    process.exit(1);
+    if (exitOnFailure) {
+      process.exit(1);
+    }
+    throw error;
   }
 };
