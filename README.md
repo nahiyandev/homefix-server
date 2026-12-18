@@ -98,6 +98,7 @@ This repository includes a `render.yaml` blueprint for Render Node.js Web Servic
 - `MONGODB_URI` — MongoDB Atlas connection string (database `safecare`)
 - `JWT_SECRET` — freshly generated 32-byte hex secret (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`)
 - `SSLCOMMERZ_STORE_ID` & `SSLCOMMERZ_STORE_PASSWORD` — SSLCommerz **sandbox** credentials
+- `STRIPE_SECRET_KEY` & `STRIPE_WEBHOOK_SECRET` — Stripe **test mode** secret key (`sk_test_...`) and webhook signing secret (`whsec_...`)
 - `GEMINI_API_KEY` — Google Gemini API key
 - `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET` — Google OAuth credentials
 - `IMGBB_API_KEY` — ImgBB API key for avatar uploads
@@ -163,16 +164,35 @@ This repository includes a `render.yaml` blueprint for Render Node.js Web Servic
 | `PATCH` | `/api/appointments/:id/cancel`  | Patient (`patient`) | Cancel own `Pending` or `Confirmed` appointment and release its slot (`403` for another user's appointment, `400` if Completed/Cancelled) |
 | `GET`   | `/api/payments/mine`            | Patient (`patient`) | List the logged-in patient's own payment transactions (newest first) with amount, method, transaction ID, status, and date           |
 | `GET`   | `/api/payments/:appointmentId/invoice` | Patient (`patient`) | Generate and download a real PDF invoice (`pdfkit`) for the patient's own `Paid` appointment (`403` for another patient's appointment, `400` if unpaid) |
-| `POST`  | `/api/payments/initiate`        | Patient (`patient`) | Start an SSLCommerz sandbox session for an unpaid appointment, reuse stable `transactionId` across retries, and return `GatewayPageURL` (`409 BOOKING_NOT_PAYABLE` if already Paid/Cancelled/Completed) |
+| `POST`  | `/api/payments/initiate`        | Patient (`patient`) | Start an SSLCommerz sandbox or Stripe test-mode Checkout session (`gateway`: `"sslcommerz"` default or `"stripe"`), reuse stable `transactionId` across retries, and return `gatewayUrl` (`409 BOOKING_NOT_PAYABLE` if already Paid/Cancelled/Completed) |
 | `POST`  | `/api/payments/success`         | SSLCommerz Gateway  | Validates payment with SSLCommerz Validation API, sets appointment `Confirmed` + `Paid`, creates `Transaction`, redirects to client  |
 | `POST`  | `/api/payments/fail`            | SSLCommerz Gateway  | Marks appointment `paymentStatus: Failed` (keeps `Pending`), releases slot, creates no Transaction, redirects to client              |
 | `POST`  | `/api/payments/cancel`          | SSLCommerz Gateway  | Marks appointment `paymentStatus: Cancelled` (keeps `Pending`), releases slot, creates no Transaction, redirects to client           |
 | `POST`  | `/api/payments/ipn`             | SSLCommerz IPN      | Idempotent server-to-server validation callback — validates via SSLCommerz API and confirms payment once (no-op if already Paid)     |
+| `POST`  | `/api/payments/stripe-webhook`  | Stripe Webhook      | Raw-body HMAC-verified webhook (`STRIPE_WEBHOOK_SECRET`); on `checkout.session.completed` marks appointment `Confirmed` + `Paid` and upserts `Transaction` (`method: "stripe"`) idempotently |
 
 ## Atomic Double-Booking Prevention & SSLCommerz Sandbox Setup
 
 - **Atomic Slot Guard:** `POST /api/appointments` atomically claims the slot via `Slot.findOneAndUpdate({ _id, doctor, isBooked: false }, { $set: { isBooked: true } })`, and the `Appointment` collection enforces a **partial unique index** on `{ doctor: 1, date: 1, slot: 1 }` where `status: "Confirmed"`. Even under concurrent requests, a second booking for the same slot is rejected with `409 Conflict`.
 - **SSLCommerz Sandbox Flow:** Configure `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SERVER_URL`, and `CLIENT_URL` in your local `.env` (never commit secrets). Callbacks never trust gateway POST payloads alone — every confirmation validates `val_id` against the SSLCommerz Validation API before marking an appointment `Confirmed` + `Paid` and recording the `Transaction`.
+
+## Stripe Test Mode Setup
+
+SafeCare supports **Stripe Checkout (test mode only)** alongside SSLCommerz so patients can choose their preferred payment gateway at checkout:
+
+1. **Configure Test Keys:** Add your Stripe **test mode** keys to `safecare-server/.env` (never commit `.env` and never use live keys):
+   - `STRIPE_SECRET_KEY` — Stripe test secret key (`sk_test_...`)
+   - `STRIPE_WEBHOOK_SECRET` — Stripe webhook signing secret (`whsec_...`)
+   - Optionally add `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` (`pk_test_...`) to `safecare-client/.env.local`.
+2. **Forward Webhooks Locally (Stripe CLI):**
+
+   ```bash
+   stripe listen --forward-to http://localhost:5000/api/payments/stripe-webhook
+   ```
+
+   Copy the printed `whsec_...` signing secret into `STRIPE_WEBHOOK_SECRET` in `safecare-server/.env` and restart the server.
+3. **Test Card:** On the Stripe Checkout page, pay with test card `4242 4242 4242 4242`, any future expiry date (e.g. `12/30`), and any 3-digit CVC (e.g. `424`).
+4. **Production (Render):** Add `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` in Render Environment Variables and register `https://<your-render-service>/api/payments/stripe-webhook` for `checkout.session.completed` in the Stripe Test Dashboard.
 
 ### Operator (Doctor) Slots, Appointments, Prescriptions & Analytics
 
@@ -235,7 +255,7 @@ All admin endpoints require `authenticate` + `requireRole("admin")` (missing tok
 
 ## Test Credentials
 
-Run `npm run seed` to create these default accounts (plus 5 additional verified specialist profiles):
+Run `npm run seed` to create these 3 login test accounts and default departments (the test doctor starts unverified so the public directory stays dynamic until approved by Admin):
 
 | Role            | Email                  | Password      |
 | --------------- | ---------------------- | ------------- |
