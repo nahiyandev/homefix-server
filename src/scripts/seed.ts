@@ -12,13 +12,10 @@ interface SeedAccount {
   password: string;
   role: UserRole;
   profileImage?: string;
-  phone?: string;
   bio?: string;
   department?: string;
-  clinic?: string;
   consultationFee?: number;
   location?: string;
-  licenseNumber?: string;
   isVerified?: boolean;
 }
 
@@ -36,13 +33,10 @@ const SEED_ACCOUNTS: SeedAccount[] = [
     role: "operator",
     profileImage:
       "https://images.unsplash.com/photo-1612349317150-e413f6a5b16d?auto=format&fit=crop&w=400&q=80",
-    phone: "+880 1711-204810",
     department: "Cardiology",
-    clinic: "SafeCare Clinic, Dhaka",
     consultationFee: 800,
     location: "Dhaka",
-    bio: "Senior interventional cardiologist with over 12 years of experience managing hypertension, coronary artery disease, and preventive heart care.",
-    licenseNumber: "BMDC-A-48210",
+    bio: "Demo Cardiology specialist account for previewing consultation booking, scheduling, and doctor dashboard workflows.",
     isVerified: true,
   },
   {
@@ -50,8 +44,7 @@ const SEED_ACCOUNTS: SeedAccount[] = [
     email: "patient@safecare.com",
     password: "Patient@1234",
     role: "patient",
-    phone: "+880 1819-330214",
-    bio: "SafeCare member using telehealth for routine family checkups and specialist consultations.",
+    bio: "Demo patient account for testing specialist discovery, appointment booking, payments, and dashboard features.",
   },
   {
     name: "Dr. Farhana Rahman",
@@ -60,13 +53,10 @@ const SEED_ACCOUNTS: SeedAccount[] = [
     role: "operator",
     profileImage:
       "https://images.unsplash.com/photo-1594824476967-48c8b964273f?auto=format&fit=crop&w=400&q=80",
-    phone: "+880 1712-519040",
     department: "Neurology",
-    clinic: "NeuroCare Specialist Center, Dhaka",
     consultationFee: 1200,
     location: "Dhaka",
-    bio: "Consultant neurologist specializing in migraine management, stroke rehabilitation, epilepsy, and nerve conduction diagnostics.",
-    licenseNumber: "BMDC-A-51904",
+    bio: "Demo Neurology specialist account for previewing consultation booking and schedule workflows.",
     isVerified: true,
   },
   {
@@ -76,13 +66,10 @@ const SEED_ACCOUNTS: SeedAccount[] = [
     role: "operator",
     profileImage:
       "https://images.unsplash.com/photo-1622253692010-333f2da6031d?auto=format&fit=crop&w=400&q=80",
-    phone: "+880 1811-437820",
     department: "Pediatrics",
-    clinic: "Chattogram Children's Clinic",
     consultationFee: 600,
     location: "Chattogram",
-    bio: "Pediatrician focused on newborn nutrition, childhood immunization schedules, and respiratory care for infants and school-age children.",
-    licenseNumber: "BMDC-A-43782",
+    bio: "Demo Pediatrics specialist account for previewing consultation booking and schedule workflows.",
     isVerified: true,
   },
   {
@@ -92,13 +79,10 @@ const SEED_ACCOUNTS: SeedAccount[] = [
     role: "operator",
     profileImage:
       "https://images.unsplash.com/photo-1559839734-2b71ea197ec2?auto=format&fit=crop&w=400&q=80",
-    phone: "+880 1715-551290",
     department: "Dermatology",
-    clinic: "DermaCare & Laser Clinic, Dhaka",
     consultationFee: 900,
     location: "Dhaka",
-    bio: "Board-certified dermatologist treating chronic eczema, acne, hair disorders, and evidence-based clinical skincare.",
-    licenseNumber: "BMDC-A-55129",
+    bio: "Demo Dermatology specialist account for previewing consultation booking and schedule workflows.",
     isVerified: true,
   },
   {
@@ -108,13 +92,10 @@ const SEED_ACCOUNTS: SeedAccount[] = [
     role: "operator",
     profileImage:
       "https://images.unsplash.com/photo-1537368910025-700350fe46c7?auto=format&fit=crop&w=400&q=80",
-    phone: "+880 1814-394110",
     department: "Orthopedics",
-    clinic: "Port City Orthopedic Center, Chattogram",
     consultationFee: 1500,
     location: "Chattogram",
-    bio: "Orthopedic and sports injury specialist experienced in joint pain rehabilitation, spine care, and minimally invasive recovery plans.",
-    licenseNumber: "BMDC-A-39411",
+    bio: "Demo Orthopedics specialist account for previewing consultation booking and schedule workflows.",
     isVerified: true,
   },
   {
@@ -124,13 +105,10 @@ const SEED_ACCOUNTS: SeedAccount[] = [
     role: "operator",
     profileImage:
       "https://images.unsplash.com/photo-1651008376811-b90baee60c1f?auto=format&fit=crop&w=400&q=80",
-    phone: "+880 1718-602180",
     department: "General Medicine",
-    clinic: "SafeCare Family Health, Dhaka",
     consultationFee: 500,
     location: "Dhaka",
-    bio: "Internal medicine physician providing primary care, diabetes and thyroid management, preventive screenings, and telehealth follow-ups.",
-    licenseNumber: "BMDC-A-60218",
+    bio: "Demo General Medicine specialist account for previewing consultation booking and schedule workflows.",
     isVerified: true,
   },
   // Two unverified operators pending admin verification
@@ -139,13 +117,10 @@ const SEED_ACCOUNTS: SeedAccount[] = [
     email: "rahim.uddin@safecare.com",
     password: "Doctor@1234",
     role: "operator",
-    phone: "+880 1719-714220",
     department: "Orthopedics",
-    clinic: "City Ortho & Spine Care, Dhaka",
     consultationFee: 1000,
     location: "Dhaka",
-    bio: "Orthopedic consultant specializing in fracture management, arthroscopy, and sports injury recovery across Dhaka.",
-    licenseNumber: "BMDC-A-71422",
+    bio: "Demo Orthopedics operator account pending admin verification.",
     isVerified: false,
   },
   {
@@ -153,13 +128,10 @@ const SEED_ACCOUNTS: SeedAccount[] = [
     email: "tasnim.chowdhury@safecare.com",
     password: "Doctor@1234",
     role: "operator",
-    phone: "+880 1817-728950",
     department: "Dermatology",
-    clinic: "Chattogram Skin & Care Clinic",
     consultationFee: 900,
     location: "Chattogram",
-    bio: "Clinical dermatologist focused on allergy testing, pediatric skin conditions, and dermatological diagnostics.",
-    licenseNumber: "BMDC-A-72895",
+    bio: "Demo Dermatology operator account pending admin verification.",
     isVerified: false,
   },
 ];
@@ -213,24 +185,44 @@ const seedUsers = async (): Promise<void> => {
       const existing = await User.findOne({ email: account.email });
 
       if (existing) {
-        // Ensure seeded demo doctor account has its complete verified profile
+        let needsSave = false;
+
+        // Clear any legacy invented credential/contact fields on seeded demo accounts
+        if (existing.phone) {
+          existing.phone = undefined;
+          needsSave = true;
+        }
+        if (existing.clinic) {
+          existing.clinic = undefined;
+          needsSave = true;
+        }
+        if (existing.licenseNumber) {
+          existing.licenseNumber = undefined;
+          needsSave = true;
+        }
+        if (account.bio && existing.bio !== account.bio) {
+          existing.bio = account.bio;
+          needsSave = true;
+        }
+
+        // Ensure seeded demo doctor account keeps its verified booking profile
         if (
           account.email === "doctor@safecare.com" &&
           (!existing.isVerified || !existing.department)
         ) {
           existing.name = account.name;
           existing.profileImage = account.profileImage;
-          existing.phone = account.phone;
-          existing.bio = account.bio;
           existing.department = account.department;
-          existing.clinic = account.clinic;
           existing.consultationFee = account.consultationFee;
           existing.location = account.location;
-          existing.licenseNumber = account.licenseNumber;
           existing.isVerified = account.isVerified;
+          needsSave = true;
+        }
+
+        if (needsSave) {
           await existing.save();
           console.log(
-            `[SafeCare Seed] Updated verified specialist profile: ${account.email}`
+            `[SafeCare Seed] Normalized demo profile: ${account.email} (${account.role})`
           );
           continue;
         }
