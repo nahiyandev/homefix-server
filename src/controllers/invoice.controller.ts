@@ -1,6 +1,5 @@
 import type { Response } from "express";
 import mongoose from "mongoose";
-import PDFDocument from "pdfkit";
 import { Appointment } from "../models/appointment.model";
 import { Transaction } from "../models/transaction.model";
 import type { AuthenticatedRequest } from "../types/auth-request";
@@ -91,6 +90,7 @@ export const downloadPaymentInvoice = async (
       `attachment; filename="${safeFileName}"`
     );
 
+    const { default: PDFDocument } = await import("pdfkit");
     const doc = new PDFDocument({ size: "A4", margin: 50 });
     doc.pipe(res);
 
