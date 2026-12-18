@@ -28,7 +28,7 @@ src/
 ├── middleware/     # JWT authentication and role-based access middleware
 ├── models/         # Mongoose schemas and models (User, Appointment, Transaction, Slot, Prescription, Review, ContactMessage, Wishlist)
 ├── routes/         # API route definitions
-├── scripts/        # Database seed scripts (test accounts + sample verified doctors)
+├── scripts/        # Database seed scripts (3 login test accounts + default departments)
 ├── types/          # Express TypeScript type extensions
 ├── utils/          # JWT signing/verification and input validation helpers
 ├── app.ts          # Express app setup and middleware wiring
@@ -71,7 +71,7 @@ Avatar uploads (`POST /api/upload/avatar`) accept multipart form data under the 
    cp .env.example .env
    ```
 
-3. Seed the default test accounts and sample verified doctors (idempotent — only creates missing records):
+3. Seed the 3 login test accounts and default departments (idempotent — only creates missing records; the test doctor account starts unverified so the public directory stays dynamic):
 
    ```bash
    npm run seed
