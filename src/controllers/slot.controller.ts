@@ -1,6 +1,7 @@
-import type { Request, Response } from "express";
+import type { Response } from "express";
 import mongoose from "mongoose";
 import { SLOT_MODES, Slot, type ISlot, type SlotMode } from "../models/slot.model";
+import type { AuthenticatedRequest } from "../types/auth-request";
 import {
   formatMinutesTo12Hour,
   getTodayUtcMidnight,
@@ -141,7 +142,7 @@ const hasOverlappingSlot = async (
 };
 
 export const getMySlots = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   if (!req.user) {
@@ -170,7 +171,7 @@ export const getMySlots = async (
 };
 
 export const createSlot = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   if (!req.user) {
@@ -231,7 +232,7 @@ export const createSlot = async (
 };
 
 export const updateSlot = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   if (!req.user) {
@@ -322,7 +323,7 @@ export const updateSlot = async (
 };
 
 export const deleteSlot = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   if (!req.user) {

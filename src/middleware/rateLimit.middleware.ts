@@ -1,4 +1,5 @@
-import type { NextFunction, Request, Response } from "express";
+import type { NextFunction, Response } from "express";
+import type { AuthenticatedRequest } from "../types/auth-request";
 import { sendError } from "../utils/http-error";
 
 interface RateLimiterOptions {
@@ -11,7 +12,11 @@ export const createUserRateLimiter = (options: RateLimiterOptions) => {
   const { maxRequests, windowMs, message } = options;
   const userRequestTimestamps = new Map<string, number[]>();
 
-  return (req: Request, res: Response, next: NextFunction): void => {
+  return (
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction
+  ): void => {
     const key = req.user ? String(req.user._id) : req.ip || "anonymous";
     const now = Date.now();
     const cutoff = now - windowMs;

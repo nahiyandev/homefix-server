@@ -1,7 +1,8 @@
-import type { Request, Response } from "express";
+import type { Response } from "express";
 import mongoose from "mongoose";
 import { User, type IUser } from "../models/user.model";
 import { Wishlist } from "../models/wishlist.model";
+import type { AuthenticatedRequest } from "../types/auth-request";
 import {
   getDoctorRatingStatsMap,
   getSingleDoctorRatingStats,
@@ -9,7 +10,7 @@ import {
 import { sendError } from "../utils/http-error";
 
 export const getMyWishlist = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   if (!req.user) {
@@ -50,7 +51,7 @@ export const getMyWishlist = async (
 };
 
 export const addToWishlist = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   if (!req.user) {
@@ -126,7 +127,7 @@ export const addToWishlist = async (
 };
 
 export const removeFromWishlist = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   if (!req.user) {

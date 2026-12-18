@@ -1,6 +1,7 @@
-import type { Request, Response } from "express";
+import type { Response } from "express";
 import mongoose from "mongoose";
 import { Appointment } from "../models/appointment.model";
+import type { AuthenticatedRequest } from "../types/auth-request";
 import { getSingleDoctorRatingStats } from "../utils/ratings";
 import { sendError } from "../utils/http-error";
 
@@ -28,7 +29,7 @@ interface MonthlyRevenueAgg {
 }
 
 export const getOperatorAnalytics = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   if (!req.user) {

@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import { User } from "../models/user.model";
+import type { AuthenticatedRequest } from "../types/auth-request";
 import { buildRoleScopedAccountContext } from "../services/ai-data-intent.service";
 import {
   AiUnavailableError,
@@ -15,7 +16,7 @@ const escapeRegex = (value: string): string => {
 };
 
 export const postAiChat = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   const body = (req.body ?? {}) as Record<string, unknown>;

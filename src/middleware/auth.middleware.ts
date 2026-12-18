@@ -1,10 +1,11 @@
-import type { NextFunction, Request, Response } from "express";
+import type { NextFunction, Response } from "express";
 import { User, type UserRole } from "../models/user.model";
+import type { AuthenticatedRequest } from "../types/auth-request";
 import { verifyAuthToken } from "../utils/jwt";
 import { sendError } from "../utils/http-error";
 
 export const authenticate = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response,
   next: NextFunction
 ): Promise<void> => {
@@ -44,7 +45,11 @@ export const authenticate = async (
 };
 
 export const requireRole = (...allowedRoles: UserRole[]) => {
-  return (req: Request, res: Response, next: NextFunction): void => {
+  return (
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction
+  ): void => {
     if (!req.user) {
       sendError(res, 401, "Authentication required.");
       return;

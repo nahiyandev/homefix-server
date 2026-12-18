@@ -1,8 +1,9 @@
-import type { Request, Response } from "express";
+import type { Response } from "express";
 import mongoose from "mongoose";
 import PDFDocument from "pdfkit";
 import { Appointment } from "../models/appointment.model";
 import { Transaction } from "../models/transaction.model";
+import type { AuthenticatedRequest } from "../types/auth-request";
 import { sendError } from "../utils/http-error";
 
 interface PopulatedUser {
@@ -24,7 +25,7 @@ const formatDisplayDate = (value: Date): string => {
 };
 
 export const downloadPaymentInvoice = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   if (!req.user) {

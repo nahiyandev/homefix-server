@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { Appointment } from "../models/appointment.model";
 import { Transaction } from "../models/transaction.model";
 import { USER_ROLES, User, type UserRole } from "../models/user.model";
+import type { AuthenticatedRequest } from "../types/auth-request";
 import { validateAllowedBody } from "../utils/field-guard";
 import { buildPaginatedResponse, parsePagination } from "../utils/pagination";
 import { sendError } from "../utils/http-error";
@@ -331,7 +332,7 @@ export const getAdminUsers = async (
 };
 
 export const updateUserRole = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   if (!req.user) {
@@ -386,7 +387,7 @@ export const updateUserRole = async (
 };
 
 export const updateUserSuspension = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   if (!req.user) {

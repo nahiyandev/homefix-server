@@ -1,10 +1,11 @@
-import type { Request, Response } from "express";
+import type { Response } from "express";
 import mongoose from "mongoose";
 import { Appointment } from "../models/appointment.model";
 import { Prescription, type IPrescription } from "../models/prescription.model";
 import { Review } from "../models/review.model";
 import { Slot } from "../models/slot.model";
 import { User } from "../models/user.model";
+import type { AuthenticatedRequest } from "../types/auth-request";
 import { validateAllowedBody } from "../utils/field-guard";
 import { buildPaginatedResponse, parsePagination } from "../utils/pagination";
 import {
@@ -142,7 +143,7 @@ const formatDoctorAppointment = (
 };
 
 export const getMyAppointments = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   if (!req.user) {
@@ -217,7 +218,7 @@ export const getMyAppointments = async (
 };
 
 export const cancelMyAppointment = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   if (!req.user) {
@@ -276,7 +277,7 @@ export const cancelMyAppointment = async (
 };
 
 export const getDoctorAppointments = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   if (!req.user) {
@@ -367,7 +368,7 @@ export const getDoctorAppointments = async (
 };
 
 export const updateAppointmentStatus = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   if (!req.user) {
@@ -443,7 +444,7 @@ export const updateAppointmentStatus = async (
 };
 
 export const createAppointmentPrescription = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   if (!req.user) {
@@ -536,7 +537,7 @@ export const createAppointmentPrescription = async (
 };
 
 export const createAppointment = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   if (!req.user) {
@@ -726,7 +727,7 @@ export const createAppointment = async (
 };
 
 export const getAppointmentById = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   if (!req.user) {

@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 import { OAuth2Client } from "google-auth-library";
 import { env } from "../config/env";
 import { User } from "../models/user.model";
+import type { AuthenticatedRequest } from "../types/auth-request";
 import { validateAllowedBody } from "../utils/field-guard";
 import { signAuthToken } from "../utils/jwt";
 import { validateRegistrationInput } from "../utils/validation";
@@ -119,7 +120,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
   }
 };
 
-export const getMe = (req: Request, res: Response): void => {
+export const getMe = (req: AuthenticatedRequest, res: Response): void => {
   if (!req.user) {
     sendError(res, 401, "Authentication required.");
     return;

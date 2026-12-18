@@ -1,5 +1,6 @@
-import type { Request, Response } from "express";
+import type { Response } from "express";
 import { Department } from "../models/department.model";
+import type { AuthenticatedRequest } from "../types/auth-request";
 import { validateAllowedBody } from "../utils/field-guard";
 import { sendError } from "../utils/http-error";
 
@@ -33,7 +34,7 @@ const isValidHttpUrl = (value: string): boolean => {
 };
 
 export const updateProfile = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   const user = req.user;

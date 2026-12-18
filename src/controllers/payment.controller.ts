@@ -14,6 +14,7 @@ import {
   constructStripeWebhookEvent,
   initiateStripeCheckoutSession,
 } from "../services/stripe.service";
+import type { AuthenticatedRequest } from "../types/auth-request";
 import { validateAllowedBody } from "../utils/field-guard";
 import { sendError } from "../utils/http-error";
 
@@ -130,7 +131,7 @@ export const finalizeSuccessfulPayment = async (
 };
 
 export const getMyPayments = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   if (!req.user) {
@@ -162,7 +163,7 @@ export const getMyPayments = async (
 };
 
 export const initiatePayment = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   if (!req.user) {
