@@ -1,7 +1,27 @@
 import mongoose from "mongoose";
 import { connectDatabase } from "../config/db";
+import { Appointment } from "../models/appointment.model";
 import { Department } from "../models/department.model";
+import { Prescription } from "../models/prescription.model";
+import { Review } from "../models/review.model";
+import { Slot } from "../models/slot.model";
+import { Transaction } from "../models/transaction.model";
 import { User, type UserRole } from "../models/user.model";
+import { Wishlist } from "../models/wishlist.model";
+
+// Legacy demo doctor accounts removed so the directory is 100% dynamic.
+// Running the seed script deletes any of these accounts (and their attached
+// slots, appointments, prescriptions, reviews, transactions, and wishlists)
+// from an existing database.
+const REMOVED_DEMO_DOCTOR_EMAILS: string[] = [
+  "farhana.rahman@safecare.com",
+  "mahmudul.hasan@safecare.com",
+  "nusrat.jahan@safecare.com",
+  "kamrul.ahsan@safecare.com",
+  "sadia.afrin@safecare.com",
+  "rahim.uddin@safecare.com",
+  "tasnim.chowdhury@safecare.com",
+];
 
 interface SeedAccount {
   name: string;
@@ -73,6 +93,65 @@ const seedDatabase = async (): Promise<void> => {
   await connectDatabase();
 
   try {
+    // Delete legacy demo doctor accounts and any data attached to them
+    const removedDoctors = await User.find({
+      email: { $in: REMOVED_DEMO_DOCTOR_EMAILS },
+    });
+
+    for (const demoDoctor of removedDoctors) {
+      const doctorId = demoDoctor._id;
+      const relatedAppointments = await Appointment.find({ doctor: doctorId })
+        .select("_id")
+        .lean();
+      const appointmentIds = relatedAppointments.map((a) => a._id);
+
+      const [
+        slotRes,
+        apptRes,
+        rxRes,
+        reviewRes,
+        txRes,
+        wishlistRes,
+      ] = await Promise.all([
+        Slot.deleteMany({ doctor: doctorId }),
+        Appointment.deleteMany({ doctor: doctorId }),
+        Prescription.deleteMany({
+          $or: [
+            { doctor: doctorId },
+            ...(appointmentIds.length > 0
+              ? [{ appointment: { $in: appointmentIds } }]
+              : []),
+          ],
+        }),
+        Review.deleteMany({
+          $or: [
+            { doctor: doctorId },
+            ...(appointmentIds.length > 0
+              ? [{ appointment: { $in: appointmentIds } }]
+              : []),
+          ],
+        }),
+        Transaction.deleteMany({
+          $or: [
+            { doctor: doctorId },
+            ...(appointmentIds.length > 0
+              ? [{ appointment: { $in: appointmentIds } }]
+              : []),
+          ],
+        }),
+        Wishlist.deleteMany({ doctor: doctorId }),
+      ]);
+
+      await User.deleteOne({ _id: doctorId });
+      console.log(
+        `[SafeCare Seed] Deleted demo doctor ${demoDoctor.email} (slots: ${slotRes.deletedCount}, appointments: ${apptRes.deletedCount}, prescriptions: ${rxRes.deletedCount}, reviews: ${reviewRes.deletedCount}, transactions: ${txRes.deletedCount}, wishlists: ${wishlistRes.deletedCount})`
+      );
+    }
+
+    if (removedDoctors.length === 0) {
+      console.log("[SafeCare Seed] No legacy demo doctor accounts found to delete.");
+    }
+
     // Seed the 6 admin-managed departments (idempotent)
     for (const dept of SEED_DEPARTMENTS) {
       const existingDept = await Department.findOne({
