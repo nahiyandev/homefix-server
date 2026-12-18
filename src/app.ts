@@ -9,6 +9,7 @@ import appointmentRouter from "./routes/appointment.routes";
 import authRouter from "./routes/auth.routes";
 import contactRouter from "./routes/contact.routes";
 import { getPublicDepartments } from "./controllers/department.controller";
+import { handleStripeWebhook } from "./controllers/payment.controller";
 import doctorRouter from "./routes/doctor.routes";
 import healthRouter from "./routes/health.routes";
 import operatorRouter from "./routes/operator.routes";
@@ -36,6 +37,13 @@ app.use(
     },
     credentials: true,
   })
+);
+
+// Stripe webhook must receive the raw request body before express.json() parses it
+app.post(
+  "/api/payments/stripe-webhook",
+  express.raw({ type: "application/json" }),
+  handleStripeWebhook
 );
 
 app.use(express.json());

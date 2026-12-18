@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
+import type Stripe from "stripe";
 import { env } from "../config/env";
 import { Appointment, type IAppointment } from "../models/appointment.model";
 import { Slot } from "../models/slot.model";
@@ -9,6 +10,10 @@ import {
   initiateSslCommerzSession,
   validateSslCommerzPayment,
 } from "../services/sslcommerz.service";
+import {
+  constructStripeWebhookEvent,
+  initiateStripeCheckoutSession,
+} from "../services/stripe.service";
 import { validateAllowedBody } from "../utils/field-guard";
 import { sendError } from "../utils/http-error";
 
@@ -53,7 +58,8 @@ const isDuplicateKeyError = (error: unknown): boolean => {
 const upsertPaidTransaction = async (
   appointment: IAppointment,
   tranId: string,
-  amount: number
+  amount: number,
+  method = "SSLCommerz"
 ): Promise<void> => {
   const effectiveTranId = appointment.transactionId || tranId;
   try {
@@ -65,7 +71,7 @@ const upsertPaidTransaction = async (
           doctor: appointment.doctor,
           appointment: appointment._id,
           amount: amount > 0 ? amount : appointment.consultationFee,
-          method: "SSLCommerz",
+          method,
           transactionId: effectiveTranId,
           status: "Paid",
         },
@@ -76,18 +82,19 @@ const upsertPaidTransaction = async (
     if (!isDuplicateKeyError(txError)) {
       throw txError;
     }
-    // Concurrent callback/IPN already persisted this transaction record
+    // Concurrent callback/IPN/webhook already persisted this transaction record
   }
 };
 
 export const finalizeSuccessfulPayment = async (
   appointment: IAppointment,
   tranId: string,
-  amount: number
+  amount: number,
+  method = "SSLCommerz"
 ): Promise<void> => {
   // Idempotent: if already Paid, ensure Transaction exists without duplicating
   if (appointment.paymentStatus === "Paid") {
-    await upsertPaidTransaction(appointment, tranId, amount);
+    await upsertPaidTransaction(appointment, tranId, amount, method);
     return;
   }
 
@@ -102,10 +109,10 @@ export const finalizeSuccessfulPayment = async (
       throw saveError;
     }
 
-    // Re-read appointment: if a concurrent callback/IPN already marked it Paid, treat as success
+    // Re-read appointment: if a concurrent callback/IPN/webhook already marked it Paid, treat as success
     const latest = await Appointment.findById(appointment._id);
     if (latest && latest.paymentStatus === "Paid") {
-      await upsertPaidTransaction(latest, tranId, amount);
+      await upsertPaidTransaction(latest, tranId, amount, method);
       return;
     }
 
@@ -119,7 +126,7 @@ export const finalizeSuccessfulPayment = async (
     );
   }
 
-  await upsertPaidTransaction(appointment, tranId, amount);
+  await upsertPaidTransaction(appointment, tranId, amount, method);
 };
 
 export const getMyPayments = async (
@@ -165,7 +172,7 @@ export const initiatePayment = async (
 
   const guard = validateAllowedBody(
     req.body,
-    ["appointmentId"],
+    ["appointmentId", "gateway"],
     ["amount", "consultationFee", "patient", "doctor"]
   );
   if (!guard.ok) {
@@ -179,6 +186,23 @@ export const initiatePayment = async (
 
   if (!appointmentId || !mongoose.Types.ObjectId.isValid(appointmentId)) {
     sendError(res, 400, "Please provide a valid appointmentId.");
+    return;
+  }
+
+  const rawGateway =
+    body.gateway === undefined
+      ? "sslcommerz"
+      : typeof body.gateway === "string"
+        ? body.gateway.trim().toLowerCase()
+        : "";
+
+  if (rawGateway !== "sslcommerz" && rawGateway !== "stripe") {
+    sendError(
+      res,
+      400,
+      "Invalid payment gateway. Allowed values: 'sslcommerz' or 'stripe'.",
+      "VALIDATION_ERROR"
+    );
     return;
   }
 
@@ -249,18 +273,31 @@ export const initiatePayment = async (
       await appointment.save();
     }
 
-    const { gatewayUrl } = await initiateSslCommerzSession({
-      transactionId: tranId,
-      appointmentId: String(appointment._id),
-      amount: appointment.consultationFee,
-      productName: `SafeCare Consultation - ${doctor?.name || "Specialist"}`,
-      customerName: req.user.name,
-      customerEmail: req.user.email,
-      customerPhone: req.user.phone,
-    });
+    const productName = `SafeCare Consultation - ${doctor?.name || "Specialist"}`;
+
+    const { gatewayUrl } =
+      rawGateway === "stripe"
+        ? await initiateStripeCheckoutSession({
+            transactionId: tranId,
+            appointmentId: String(appointment._id),
+            amount: appointment.consultationFee,
+            productName,
+            customerName: req.user.name,
+            customerEmail: req.user.email,
+          })
+        : await initiateSslCommerzSession({
+            transactionId: tranId,
+            appointmentId: String(appointment._id),
+            amount: appointment.consultationFee,
+            productName,
+            customerName: req.user.name,
+            customerEmail: req.user.email,
+            customerPhone: req.user.phone,
+          });
 
     res.status(200).json({
       status: "ok",
+      gateway: rawGateway,
       gatewayUrl,
       GatewayPageURL: gatewayUrl,
       transactionId: tranId,
@@ -456,5 +493,140 @@ export const handlePaymentIpn = async (
     });
   } catch {
     sendError(res, 500, "Failed to process payment IPN.");
+  }
+};
+
+export const handleStripeWebhook = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  const signatureHeader = req.headers["stripe-signature"];
+  const signature =
+    typeof signatureHeader === "string" ? signatureHeader.trim() : "";
+
+  if (!signature || !Buffer.isBuffer(req.body)) {
+    sendError(
+      res,
+      400,
+      "Missing Stripe webhook signature or raw payload.",
+      "VALIDATION_ERROR"
+    );
+    return;
+  }
+
+  let event: Stripe.Event;
+  try {
+    event = constructStripeWebhookEvent(req.body, signature);
+  } catch (error) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : "Invalid Stripe webhook signature.";
+    if (message.includes("not configured")) {
+      sendError(res, 500, message, "INTERNAL_ERROR");
+      return;
+    }
+    sendError(res, 400, "Invalid Stripe webhook signature.", "VALIDATION_ERROR");
+    return;
+  }
+
+  if (event.type !== "checkout.session.completed") {
+    res.status(200).json({ status: "ok", received: true });
+    return;
+  }
+
+  const session = event.data.object as Stripe.Checkout.Session;
+
+  if (session.payment_status !== "paid") {
+    res.status(200).json({ status: "ok", received: true, ignored: true });
+    return;
+  }
+
+  const tranId =
+    (typeof session.metadata?.transactionId === "string"
+      ? session.metadata.transactionId.trim()
+      : "") ||
+    (typeof session.client_reference_id === "string"
+      ? session.client_reference_id.trim()
+      : "");
+  const appointmentId =
+    typeof session.metadata?.appointmentId === "string"
+      ? session.metadata.appointmentId.trim()
+      : "";
+
+  try {
+    const appointment = await findAppointmentForCallback(tranId, appointmentId);
+
+    if (!appointment) {
+      sendError(res, 404, "Appointment not found for Stripe webhook.");
+      return;
+    }
+
+    if (
+      appointment.paymentStatus !== "Paid" &&
+      (appointment.status === "Cancelled" || appointment.status === "Completed")
+    ) {
+      sendError(
+        res,
+        409,
+        `Cannot mark a ${appointment.status.toLowerCase()} appointment as paid.`,
+        "BOOKING_NOT_PAYABLE"
+      );
+      return;
+    }
+
+    if (
+      appointment.transactionId &&
+      tranId &&
+      tranId !== appointment.transactionId
+    ) {
+      sendError(
+        res,
+        400,
+        "Stripe session transaction reference does not match appointment.",
+        "VALIDATION_ERROR"
+      );
+      return;
+    }
+
+    const paidAmount =
+      typeof session.amount_total === "number" && session.amount_total > 0
+        ? session.amount_total / 100
+        : appointment.consultationFee;
+
+    if (paidAmount + 0.01 < appointment.consultationFee) {
+      sendError(
+        res,
+        400,
+        "Paid amount is less than the appointment consultation fee.",
+        "VALIDATION_ERROR"
+      );
+      return;
+    }
+
+    await finalizeSuccessfulPayment(
+      appointment,
+      tranId || appointment.transactionId || "",
+      paidAmount,
+      "stripe"
+    );
+
+    res.status(200).json({
+      status: "ok",
+      received: true,
+      appointmentId: String(appointment._id),
+      transactionId: appointment.transactionId || tranId,
+    });
+  } catch (error) {
+    if (isDuplicateKeyError(error)) {
+      sendError(
+        res,
+        409,
+        "This slot is already confirmed for another booking.",
+        "SLOT_ALREADY_BOOKED"
+      );
+      return;
+    }
+    sendError(res, 500, "Failed to process Stripe webhook.");
   }
 };
