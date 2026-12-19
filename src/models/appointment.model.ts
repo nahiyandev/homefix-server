@@ -18,13 +18,19 @@ export type AppointmentPaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
 export const PENDING_HOLD_DURATION_MS = 30 * 60 * 1000;
 
+export type ConsultationMode = "In-Person" | "Online";
+
 export interface IAppointment extends Document {
   patient: mongoose.Types.ObjectId;
   doctor: mongoose.Types.ObjectId;
   slot?: mongoose.Types.ObjectId;
   date: Date;
   slotTime: string;
+  consultationMode?: ConsultationMode;
+  contactPhone?: string;
   reason?: string;
+  medicalHistory?: string;
+  meetingLink?: string;
   status: AppointmentStatus;
   paymentStatus: AppointmentPaymentStatus;
   transactionId?: string;
@@ -59,7 +65,27 @@ const appointmentSchema = new Schema<IAppointment>(
       required: [true, "Slot time is required"],
       trim: true,
     },
+    consultationMode: {
+      type: String,
+      enum: ["In-Person", "Online"],
+      default: undefined,
+    },
+    contactPhone: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
     reason: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
+    medicalHistory: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
+    meetingLink: {
       type: String,
       trim: true,
       default: undefined,

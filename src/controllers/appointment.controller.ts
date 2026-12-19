@@ -43,6 +43,61 @@ interface PopulatedPatient {
   profileImage?: string;
 }
 
+interface PopulatedSlot {
+  _id: mongoose.Types.ObjectId;
+  mode?: "In-Person" | "Online";
+}
+
+const BD_PHONE_REGEX = /^\+880(?:0?1[3-9]\d{8})$/;
+
+const normalizeBangladeshPhone = (raw: string): string | null => {
+  const compact = raw.replace(/[\s-]/g, "").trim();
+  if (!BD_PHONE_REGEX.test(compact)) {
+    return null;
+  }
+  if (compact.startsWith("+88001")) {
+    return `+880${compact.slice(5)}`;
+  }
+  return compact;
+};
+
+const validateMeetingLink = (raw: string): string | null => {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+};
+
+const resolveSlotMode = (
+  explicitMode?: "In-Person" | "Online",
+  slot?: PopulatedSlot | mongoose.Types.ObjectId | null
+): "In-Person" | "Online" | undefined => {
+  if (explicitMode === "Online" || explicitMode === "In-Person") {
+    return explicitMode;
+  }
+  if (slot && typeof slot === "object" && "mode" in slot && slot.mode) {
+    return slot.mode;
+  }
+  return undefined;
+};
+
+const resolveSlotId = (
+  slot?: PopulatedSlot | mongoose.Types.ObjectId | null
+): string | undefined => {
+  if (!slot) return undefined;
+  if (typeof slot === "object" && "_id" in slot) {
+    return String(slot._id);
+  }
+  return String(slot);
+};
+
 const formatPrescription = (rx: IPrescription) => ({
   id: String(rx._id),
   appointment: String(rx.appointment),
@@ -61,10 +116,14 @@ const formatAppointment = (doc: {
   _id: mongoose.Types.ObjectId;
   patient: mongoose.Types.ObjectId;
   doctor: PopulatedDoctor | mongoose.Types.ObjectId | null;
-  slot?: mongoose.Types.ObjectId;
+  slot?: PopulatedSlot | mongoose.Types.ObjectId | null;
   date: Date;
   slotTime: string;
+  consultationMode?: "In-Person" | "Online";
+  contactPhone?: string;
   reason?: string;
+  medicalHistory?: string;
+  meetingLink?: string;
   status: string;
   paymentStatus: string;
   transactionId?: string;
@@ -89,14 +148,21 @@ const formatAppointment = (doc: {
         }
       : null;
 
+  const slotId = resolveSlotId(doc.slot);
+  const consultationMode = resolveSlotMode(doc.consultationMode, doc.slot);
+
   return {
     id: String(doc._id),
     patient: String(doc.patient),
     doctor: populatedDoctor,
-    ...(doc.slot ? { slot: String(doc.slot) } : {}),
+    ...(slotId ? { slot: slotId } : {}),
     date: doc.date,
     slotTime: doc.slotTime,
+    ...(consultationMode ? { consultationMode } : {}),
+    ...(doc.contactPhone ? { contactPhone: doc.contactPhone } : {}),
     ...(doc.reason ? { reason: doc.reason } : {}),
+    ...(doc.medicalHistory ? { medicalHistory: doc.medicalHistory } : {}),
+    ...(doc.meetingLink ? { meetingLink: doc.meetingLink } : {}),
     status: doc.status,
     paymentStatus: doc.paymentStatus,
     ...(doc.transactionId ? { transactionId: doc.transactionId } : {}),
@@ -110,8 +176,14 @@ const formatDoctorAppointment = (
     _id: mongoose.Types.ObjectId;
     patient: PopulatedPatient | mongoose.Types.ObjectId | null;
     doctor: mongoose.Types.ObjectId;
+    slot?: PopulatedSlot | mongoose.Types.ObjectId | null;
     date: Date;
     slotTime: string;
+    consultationMode?: "In-Person" | "Online";
+    contactPhone?: string;
+    reason?: string;
+    medicalHistory?: string;
+    meetingLink?: string;
     status: string;
     paymentStatus: string;
     transactionId?: string;
@@ -132,12 +204,19 @@ const formatDoctorAppointment = (
         }
       : null;
 
+  const consultationMode = resolveSlotMode(doc.consultationMode, doc.slot);
+
   return {
     id: String(doc._id),
     doctor: String(doc.doctor),
     patient: populatedPatient,
     date: doc.date,
     slotTime: doc.slotTime,
+    ...(consultationMode ? { consultationMode } : {}),
+    ...(doc.contactPhone ? { contactPhone: doc.contactPhone } : {}),
+    ...(doc.reason ? { reason: doc.reason } : {}),
+    ...(doc.medicalHistory ? { medicalHistory: doc.medicalHistory } : {}),
+    ...(doc.meetingLink ? { meetingLink: doc.meetingLink } : {}),
     status: doc.status,
     paymentStatus: doc.paymentStatus,
     ...(doc.transactionId ? { transactionId: doc.transactionId } : {}),
@@ -192,7 +271,8 @@ export const getMyAppointments = async (
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(pageSize)
-        .populate("doctor", DOCTOR_PUBLIC_SELECT),
+        .populate("doctor", DOCTOR_PUBLIC_SELECT)
+        .populate("slot", "mode"),
       Appointment.countDocuments(filter),
     ]);
 
@@ -271,6 +351,7 @@ export const cancelMyAppointment = async (
     }
 
     await appointment.populate("doctor", DOCTOR_PUBLIC_SELECT);
+    await appointment.populate("slot", "mode");
 
     res.status(200).json({
       status: "ok",
@@ -340,7 +421,8 @@ export const getDoctorAppointments = async (
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(pageSize)
-        .populate("patient", PATIENT_PUBLIC_SELECT),
+        .populate("patient", PATIENT_PUBLIC_SELECT)
+        .populate("slot", "mode"),
       Appointment.countDocuments(filter),
     ]);
 
@@ -395,7 +477,7 @@ export const updateAppointmentStatus = async (
 
   const statusGuard = validateAllowedBody(
     req.body,
-    ["status"],
+    ["status", "meetingLink"],
     ["patient", "doctor", "consultationFee"]
   );
   if (!statusGuard.ok) {
@@ -405,14 +487,43 @@ export const updateAppointmentStatus = async (
 
   const body = statusGuard.data;
   const nextStatus = typeof body.status === "string" ? body.status.trim() : "";
+  const hasMeetingLinkField = body.meetingLink !== undefined;
+  const rawMeetingLink =
+    typeof body.meetingLink === "string" ? body.meetingLink.trim() : "";
 
-  if (nextStatus !== "Confirmed" && nextStatus !== "Completed") {
+  if (nextStatus && nextStatus !== "Confirmed" && nextStatus !== "Completed") {
     sendError(res, 400, "Status must be either 'Confirmed' or 'Completed'.");
     return;
   }
 
+  const parsedNextStatus: "Confirmed" | "Completed" | "" =
+    nextStatus === "Confirmed" || nextStatus === "Completed" ? nextStatus : "";
+
+  if (!parsedNextStatus && !hasMeetingLinkField) {
+    sendError(res, 400, "Provide a valid status or meetingLink to update.");
+    return;
+  }
+
+  let validatedMeetingLink: string | undefined;
+  if (hasMeetingLinkField) {
+    if (typeof body.meetingLink !== "string") {
+      sendError(res, 400, "Meeting link must be a valid HTTPS URL.");
+      return;
+    }
+    const parsedLink = validateMeetingLink(rawMeetingLink);
+    if (parsedLink === null) {
+      sendError(
+        res,
+        400,
+        "Please provide a valid HTTPS meeting link (e.g. https://meet.google.com/xxx-xxxx-xxx)."
+      );
+      return;
+    }
+    validatedMeetingLink = parsedLink;
+  }
+
   try {
-    const appointment = await Appointment.findById(id);
+    const appointment = await Appointment.findById(id).populate("slot", "mode");
 
     if (!appointment) {
       sendError(res, 404, "Appointment not found.");
@@ -429,30 +540,69 @@ export const updateAppointmentStatus = async (
       return;
     }
 
-    if (nextStatus === "Confirmed" && appointment.paymentStatus !== "Paid") {
-      sendError(res, 400, "Appointment must be paid before it can be confirmed.");
-      return;
+    const effectiveMode = resolveSlotMode(
+      appointment.consultationMode,
+      appointment.slot as unknown as PopulatedSlot | mongoose.Types.ObjectId | null
+    );
+
+    if (hasMeetingLinkField && validatedMeetingLink) {
+      if (effectiveMode === "In-Person") {
+        sendError(
+          res,
+          400,
+          "Google Meet links can only be added to Online consultations."
+        );
+        return;
+      }
+      appointment.meetingLink = validatedMeetingLink;
+    } else if (hasMeetingLinkField && validatedMeetingLink === "") {
+      appointment.meetingLink = undefined;
+    }
+
+    const previousStatus = appointment.status;
+    if (parsedNextStatus) {
+      if (
+        parsedNextStatus === "Confirmed" &&
+        appointment.paymentStatus !== "Paid"
+      ) {
+        sendError(
+          res,
+          400,
+          "Appointment must be paid before it can be confirmed."
+        );
+        return;
+      }
+      appointment.status = parsedNextStatus;
     }
 
     const patientRecipientId = appointment.patient;
-    appointment.status = nextStatus;
     await appointment.save();
     await appointment.populate("patient", PATIENT_PUBLIC_SELECT);
 
     const dateLabel = appointment.date.toISOString().slice(0, 10);
-    await createNotification({
-      recipient: patientRecipientId,
-      type: "appointment_updated",
-      title:
-        nextStatus === "Confirmed"
-          ? "Appointment Confirmed"
-          : "Appointment Completed",
-      message:
-        nextStatus === "Confirmed"
-          ? `Dr. ${req.user.name} confirmed your appointment on ${dateLabel} at ${appointment.slotTime}.`
-          : `Dr. ${req.user.name} marked your consultation on ${dateLabel} as completed.`,
-      link: "/dashboard/patient/appointments",
-    });
+    if (parsedNextStatus && parsedNextStatus !== previousStatus) {
+      await createNotification({
+        recipient: patientRecipientId,
+        type: "appointment_updated",
+        title:
+          parsedNextStatus === "Confirmed"
+            ? "Appointment Confirmed"
+            : "Appointment Completed",
+        message:
+          parsedNextStatus === "Confirmed"
+            ? `Dr. ${req.user.name} confirmed your appointment on ${dateLabel} at ${appointment.slotTime}.`
+            : `Dr. ${req.user.name} marked your consultation on ${dateLabel} as completed.`,
+        link: "/dashboard/patient/appointments",
+      });
+    } else if (hasMeetingLinkField && validatedMeetingLink) {
+      await createNotification({
+        recipient: patientRecipientId,
+        type: "appointment_updated",
+        title: "Google Meet Link Shared",
+        message: `Dr. ${req.user.name} added the video consultation link for ${dateLabel} at ${appointment.slotTime}.`,
+        link: "/dashboard/patient/appointments",
+      });
+    }
 
     const existingRx = await Prescription.findOne({
       appointment: appointment._id,
@@ -574,7 +724,15 @@ export const createAppointment = async (
 
   const createGuard = validateAllowedBody(
     req.body,
-    ["doctorId", "date", "slotId", "slotTime", "reason"],
+    [
+      "doctorId",
+      "date",
+      "slotId",
+      "slotTime",
+      "contactPhone",
+      "reason",
+      "medicalHistory",
+    ],
     ["patient", "consultationFee"]
   );
   if (!createGuard.ok) {
@@ -588,7 +746,11 @@ export const createAppointment = async (
   const slotId = typeof body.slotId === "string" ? body.slotId.trim() : "";
   const slotTimeRaw =
     typeof body.slotTime === "string" ? body.slotTime.trim() : "";
+  const rawContactPhone =
+    typeof body.contactPhone === "string" ? body.contactPhone.trim() : "";
   const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+  const medicalHistory =
+    typeof body.medicalHistory === "string" ? body.medicalHistory.trim() : "";
   const dateInput = normalizeDateToUtcMidnight(body.date);
 
   if (!doctorId || !mongoose.Types.ObjectId.isValid(doctorId)) {
@@ -598,6 +760,27 @@ export const createAppointment = async (
 
   if (!slotId && !slotTimeRaw) {
     sendError(res, 400, "Please select a consultation slot.");
+    return;
+  }
+
+  const normalizedPhone = normalizeBangladeshPhone(rawContactPhone);
+  if (!normalizedPhone) {
+    sendError(
+      res,
+      400,
+      "Please enter a valid Bangladeshi contact phone starting with +880 (e.g. +8801712345678).",
+      "VALIDATION_ERROR"
+    );
+    return;
+  }
+
+  if (!reason || reason.length < 3) {
+    sendError(
+      res,
+      400,
+      "Please provide a reason for your visit (at least 3 characters).",
+      "VALIDATION_ERROR"
+    );
     return;
   }
 
@@ -725,7 +908,10 @@ export const createAppointment = async (
         slot: reservedSlot._id,
         date: reservedSlot.date,
         slotTime: reservedSlot.startTime,
-        ...(reason ? { reason } : {}),
+        consultationMode: reservedSlot.mode,
+        contactPhone: normalizedPhone,
+        reason,
+        ...(medicalHistory ? { medicalHistory } : {}),
         status: "Pending",
         paymentStatus: "Unpaid",
         consultationFee,
@@ -734,6 +920,7 @@ export const createAppointment = async (
       });
 
       await appointment.populate("doctor", DOCTOR_PUBLIC_SELECT);
+    await appointment.populate("slot", "mode");
 
       const dateLabel = reservedSlot.date.toISOString().slice(0, 10);
       await createNotification({
@@ -791,10 +978,9 @@ export const getAppointmentById = async (
   }
 
   try {
-    const appointment = await Appointment.findById(id).populate(
-      "doctor",
-      DOCTOR_PUBLIC_SELECT
-    );
+    const appointment = await Appointment.findById(id)
+      .populate("doctor", DOCTOR_PUBLIC_SELECT)
+      .populate("slot", "mode");
 
     if (!appointment) {
       sendError(res, 404, "Appointment not found.");
