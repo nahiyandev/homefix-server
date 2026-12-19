@@ -22,6 +22,7 @@ const formatSettings = (doc?: {
   officeEmail?: string;
   bkashNumber?: string;
   nagadNumber?: string;
+  rocketNumber?: string;
   xUrl?: string;
   facebookUrl?: string;
   linkedinUrl?: string;
@@ -36,6 +37,7 @@ const formatSettings = (doc?: {
   officeEmail: doc?.officeEmail || "",
   bkashNumber: doc?.bkashNumber || "",
   nagadNumber: doc?.nagadNumber || "",
+  rocketNumber: doc?.rocketNumber || "",
   xUrl: doc?.xUrl || "",
   facebookUrl: doc?.facebookUrl || "",
   linkedinUrl: doc?.linkedinUrl || "",
@@ -65,6 +67,7 @@ export const getPublicSettings = async (
       settings: {
         ...(doc?.bkashNumber ? { bkashNumber: doc.bkashNumber } : {}),
         ...(doc?.nagadNumber ? { nagadNumber: doc.nagadNumber } : {}),
+        ...(doc?.rocketNumber ? { rocketNumber: doc.rocketNumber } : {}),
         ...(doc?.officeAddress ? { officeAddress: doc.officeAddress } : {}),
         ...(doc?.officePhone ? { officePhone: doc.officePhone } : {}),
         ...(doc?.supportPhone ? { supportPhone: doc.supportPhone } : {}),
@@ -108,6 +111,7 @@ export const updateAdminSettings = async (
     "officeEmail",
     "bkashNumber",
     "nagadNumber",
+    "rocketNumber",
     "xUrl",
     "facebookUrl",
     "linkedinUrl",
@@ -210,6 +214,27 @@ export const updateAdminSettings = async (
       setFields.nagadNumber = compact;
     } else {
       unsetFields.nagadNumber = 1;
+    }
+  }
+
+  if (body.rocketNumber !== undefined) {
+    if (typeof body.rocketNumber !== "string") {
+      sendError(res, 400, "Rocket number must be a string.");
+      return;
+    }
+    const compact = body.rocketNumber.replace(/[\s-]/g, "").trim();
+    if (compact) {
+      if (!BD_MFS_NUMBER_REGEX.test(compact)) {
+        sendError(
+          res,
+          400,
+          "Rocket number must be a valid 11-digit Bangladeshi mobile number (01XXXXXXXXX)."
+        );
+        return;
+      }
+      setFields.rocketNumber = compact;
+    } else {
+      unsetFields.rocketNumber = 1;
     }
   }
 

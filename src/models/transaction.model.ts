@@ -14,6 +14,7 @@ export const TRANSACTION_GATEWAYS = [
   "sslcommerz",
   "bkash",
   "nagad",
+  "rocket",
 ] as const;
 export type TransactionGateway = (typeof TRANSACTION_GATEWAYS)[number];
 

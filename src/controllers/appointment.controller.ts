@@ -298,7 +298,7 @@ export const getMyAppointments = async (
             Transaction.find({
               patient: req.user._id,
               appointment: { $in: apptIds },
-              gateway: { $in: ["bkash", "nagad"] },
+              gateway: { $in: ["bkash", "nagad", "rocket"] },
             })
               .sort({ createdAt: -1 })
               .select(
@@ -312,7 +312,7 @@ export const getMyAppointments = async (
       string,
       {
         id: string;
-        gateway: "bkash" | "nagad";
+        gateway: "bkash" | "nagad" | "rocket";
         mfsTransactionId?: string;
         mfsSenderNumber?: string;
         mfsStatus?: "pending" | "verified" | "rejected";
@@ -322,7 +322,13 @@ export const getMyAppointments = async (
     >();
     for (const tx of mfsTransactions) {
       const key = tx.appointment ? String(tx.appointment) : "";
-      if (key && !latestMfsMap.has(key) && (tx.gateway === "bkash" || tx.gateway === "nagad")) {
+      if (
+        key &&
+        !latestMfsMap.has(key) &&
+        (tx.gateway === "bkash" ||
+          tx.gateway === "nagad" ||
+          tx.gateway === "rocket")
+      ) {
         latestMfsMap.set(key, {
           id: String(tx._id),
           gateway: tx.gateway,

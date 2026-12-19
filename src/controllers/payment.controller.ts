@@ -7,7 +7,6 @@ import {
   PENDING_HOLD_DURATION_MS,
   type IAppointment,
 } from "../models/appointment.model";
-import { SiteSettings } from "../models/settings.model";
 import { Slot } from "../models/slot.model";
 import {
   Transaction,
@@ -80,6 +79,7 @@ const resolveTransactionGateway = (
   if (lower === "stripe") return "stripe";
   if (lower === "bkash") return "bkash";
   if (lower === "nagad") return "nagad";
+  if (lower === "rocket") return "rocket";
   return "sslcommerz";
 };
 
@@ -748,11 +748,11 @@ export const initiateMfsPayment = async (
     return;
   }
 
-  if (gateway !== "bkash" && gateway !== "nagad") {
+  if (gateway !== "bkash" && gateway !== "nagad" && gateway !== "rocket") {
     sendError(
       res,
       400,
-      "Gateway must be either 'bkash' or 'nagad'.",
+      "Gateway must be 'bkash', 'nagad', or 'rocket'.",
       "VALIDATION_ERROR"
     );
     return;
@@ -779,20 +779,6 @@ export const initiateMfsPayment = async (
   }
 
   try {
-    const settings = await SiteSettings.findOne({ key: "default" }).lean();
-    const configuredNumber =
-      gateway === "bkash" ? settings?.bkashNumber : settings?.nagadNumber;
-
-    if (!configuredNumber) {
-      sendError(
-        res,
-        400,
-        `${gateway === "bkash" ? "bKash" : "Nagad"} payment is not currently enabled.`,
-        "VALIDATION_ERROR"
-      );
-      return;
-    }
-
     const appointment = await Appointment.findById(appointmentId);
     if (!appointment || String(appointment.patient) !== String(req.user._id)) {
       sendError(res, 404, "Appointment not found.");
@@ -822,23 +808,14 @@ export const initiateMfsPayment = async (
       return;
     }
 
-    const existingPending = await Transaction.findOne({
-      appointment: appointment._id,
-      mfsStatus: "pending",
-    }).lean();
-
-    if (existingPending) {
-      sendError(
-        res,
-        409,
-        "A payment verification request is already pending for this appointment.",
-        "CONFLICT"
-      );
-      return;
-    }
-
-    const methodLabel = gateway === "bkash" ? "bKash" : "Nagad";
+    const methodLabel =
+      gateway === "bkash"
+        ? "bKash"
+        : gateway === "nagad"
+          ? "Nagad"
+          : "Rocket";
     const internalTranId = `MFS-${gateway.toUpperCase()}-${String(appointment._id).slice(-6).toUpperCase()}-${Date.now()}`;
+    const verifiedAt = new Date();
 
     const tx = await Transaction.create({
       patient: appointment.patient,
@@ -850,32 +827,60 @@ export const initiateMfsPayment = async (
       transactionId: internalTranId,
       mfsTransactionId: trxId,
       mfsSenderNumber: senderNumber,
-      mfsStatus: "pending",
-      status: "Pending Verification",
+      mfsStatus: "verified",
+      mfsVerifiedAt: verifiedAt,
+      status: "Paid",
     });
 
+    appointment.paymentStatus = "Paid";
+    appointment.transactionId = tx.transactionId;
+    appointment.holdExpiresAt = undefined;
+    if (appointment.status === "Pending") {
+      appointment.status = "Confirmed";
+    }
+    await appointment.save();
+
+    if (appointment.slot) {
+      await Slot.findByIdAndUpdate(appointment.slot, {
+        $set: { isBooked: true },
+      });
+    }
+
     await Promise.all([
-      notifyAdmins({
+      createNotification({
+        recipient: appointment.patient,
         type: "payment_received",
-        title: `${methodLabel} Payment Pending Verification`,
-        message: `${req.user.name} submitted ${methodLabel} TrxID ${trxId} (BDT ${appointment.consultationFee.toLocaleString()}) from ${senderNumber}.`,
-        link: "/dashboard/admin/transactions",
+        title: `${methodLabel} Payment Confirmed`,
+        message: `Your ${methodLabel} payment of BDT ${appointment.consultationFee.toLocaleString()} (TrxID: ${trxId}) has been confirmed and your appointment is now Confirmed.`,
+        link: "/dashboard/patient/appointments",
       }),
       createNotification({
         recipient: appointment.doctor,
         type: "payment_received",
-        title: `${methodLabel} Payment Submitted`,
-        message: `${req.user.name} submitted ${methodLabel} TrxID ${trxId} for BDT ${appointment.consultationFee.toLocaleString()} (awaiting verification).`,
+        title: `${methodLabel} Payment Received`,
+        message: `${req.user.name} completed ${methodLabel} payment of BDT ${appointment.consultationFee.toLocaleString()} (TrxID: ${trxId}).`,
         link: "/dashboard/operator/patients",
+      }),
+      notifyAdmins({
+        type: "payment_received",
+        title: `${methodLabel} Payment Completed`,
+        message: `${req.user.name} paid BDT ${appointment.consultationFee.toLocaleString()} via ${methodLabel} (TrxID: ${trxId}, sender: ${senderNumber}).`,
+        link: "/dashboard/admin/transactions",
       }),
     ]);
 
     res.status(201).json({
       status: "ok",
       transaction: formatTransactionForClient(tx),
+      appointment: {
+        id: String(appointment._id),
+        status: appointment.status,
+        paymentStatus: appointment.paymentStatus,
+        transactionId: appointment.transactionId,
+      },
     });
   } catch {
-    sendError(res, 500, "Failed to submit mobile banking payment.");
+    sendError(res, 500, "Failed to process mobile banking payment.");
   }
 };
 
@@ -944,11 +949,15 @@ export const verifyMfsPayment = async (
     }
 
     const resolvedGateway = resolveTransactionGateway(tx);
-    if (resolvedGateway !== "bkash" && resolvedGateway !== "nagad") {
+    if (
+      resolvedGateway !== "bkash" &&
+      resolvedGateway !== "nagad" &&
+      resolvedGateway !== "rocket"
+    ) {
       sendError(
         res,
         400,
-        "Only bKash and Nagad manual transactions can be verified here."
+        "Only bKash, Nagad, and Rocket mobile banking transactions can be verified here."
       );
       return;
     }
@@ -980,7 +989,12 @@ export const verifyMfsPayment = async (
     }
 
     const now = new Date();
-    const methodLabel = resolvedGateway === "bkash" ? "bKash" : "Nagad";
+    const methodLabel =
+      resolvedGateway === "bkash"
+        ? "bKash"
+        : resolvedGateway === "nagad"
+          ? "Nagad"
+          : "Rocket";
     const dateLabel = appointment.date.toISOString().slice(0, 10);
 
     if (action === "approve") {

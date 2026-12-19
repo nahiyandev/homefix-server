@@ -604,10 +604,16 @@ export const getAdminTransactions = async (
       filter.status = "Rejected";
     }
 
-    if (
+    if (gatewayParam === "mobile" || gatewayParam === "mfs") {
+      filter.$or = [
+        { gateway: { $in: ["bkash", "nagad", "rocket"] } },
+        { method: /^(bkash|nagad|rocket)$/i },
+      ];
+    } else if (
       gatewayParam === "stripe" ||
       gatewayParam === "bkash" ||
       gatewayParam === "nagad" ||
+      gatewayParam === "rocket" ||
       gatewayParam === "sslcommerz"
     ) {
       filter.$or = [

@@ -14,6 +14,7 @@ export interface ISiteSettings extends Document {
   officeEmail?: string;
   bkashNumber?: string;
   nagadNumber?: string;
+  rocketNumber?: string;
   xUrl?: string;
   facebookUrl?: string;
   linkedinUrl?: string;
@@ -66,6 +67,11 @@ const siteSettingsSchema = new Schema<ISiteSettings>(
       default: undefined,
     },
     nagadNumber: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
+    rocketNumber: {
       type: String,
       trim: true,
       default: undefined,
