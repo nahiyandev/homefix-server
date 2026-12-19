@@ -34,6 +34,21 @@ const isValidHttpUrl = (value: string): boolean => {
   }
 };
 
+export const getProfile = async (
+  req: AuthenticatedRequest,
+  res: Response
+): Promise<void> => {
+  if (!req.user) {
+    sendError(res, 401, "Authentication required.");
+    return;
+  }
+
+  res.status(200).json({
+    status: "ok",
+    user: req.user.toPublicUser(),
+  });
+};
+
 export const updateProfile = async (
   req: AuthenticatedRequest,
   res: Response

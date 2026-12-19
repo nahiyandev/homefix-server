@@ -128,6 +128,7 @@ const formatAppointment = (doc: {
   paymentStatus: string;
   transactionId?: string;
   consultationFee: number;
+  holdExpiresAt?: Date;
   createdAt: Date;
 }) => {
   const populatedDoctor =
@@ -167,6 +168,7 @@ const formatAppointment = (doc: {
     paymentStatus: doc.paymentStatus,
     ...(doc.transactionId ? { transactionId: doc.transactionId } : {}),
     consultationFee: doc.consultationFee,
+    ...(doc.holdExpiresAt ? { holdExpiresAt: doc.holdExpiresAt } : {}),
     createdAt: doc.createdAt,
   };
 };
@@ -188,6 +190,7 @@ const formatDoctorAppointment = (
     paymentStatus: string;
     transactionId?: string;
     consultationFee: number;
+    holdExpiresAt?: Date;
     createdAt: Date;
   },
   prescription?: IPrescription | null
@@ -221,6 +224,7 @@ const formatDoctorAppointment = (
     paymentStatus: doc.paymentStatus,
     ...(doc.transactionId ? { transactionId: doc.transactionId } : {}),
     consultationFee: doc.consultationFee,
+    ...(doc.holdExpiresAt ? { holdExpiresAt: doc.holdExpiresAt } : {}),
     prescription: prescription ? formatPrescription(prescription) : null,
     createdAt: doc.createdAt,
   };

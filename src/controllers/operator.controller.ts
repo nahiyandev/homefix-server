@@ -128,39 +128,37 @@ export const getOperatorAnalytics = async (
           },
         },
       ]),
-      Appointment.aggregate<DailyRevenueAgg>([
+      Transaction.aggregate<DailyRevenueAgg>([
         {
           $match: {
             doctor: doctorId,
-            status: "Completed",
-            paymentStatus: "Paid",
+            status: "Paid",
           },
         },
         {
           $group: {
             _id: {
-              $dateToString: { format: "%Y-%m-%d", date: "$date" },
+              $dateToString: { format: "%Y-%m-%d", date: "$createdAt" },
             },
-            revenue: { $sum: "$consultationFee" },
+            revenue: { $sum: "$amount" },
             consultations: { $sum: 1 },
           },
         },
         { $sort: { _id: -1 } },
       ]),
-      Appointment.aggregate<MonthlyRevenueAgg>([
+      Transaction.aggregate<MonthlyRevenueAgg>([
         {
           $match: {
             doctor: doctorId,
-            status: "Completed",
-            paymentStatus: "Paid",
+            status: "Paid",
           },
         },
         {
           $group: {
             _id: {
-              $dateToString: { format: "%Y-%m", date: "$date" },
+              $dateToString: { format: "%Y-%m", date: "$createdAt" },
             },
-            revenue: { $sum: "$consultationFee" },
+            revenue: { $sum: "$amount" },
             consultations: { $sum: 1 },
           },
         },
@@ -293,8 +291,9 @@ export const getOperatorAnalytics = async (
           Completed: summary.completedCount,
           Cancelled: summary.cancelledCount,
         },
-        totalRevenue: summary.totalRevenue,
-        monthlyRevenue: summary.monthlyRevenue,
+        totalRevenue: txSummary.totalPaidRevenue,
+        completedRevenue: summary.totalRevenue,
+        monthlyRevenue: txSummary.monthlyPaidRevenue,
         weeklyRevenue: txSummary.weeklyRevenue,
         monthlyPaidRevenue: txSummary.monthlyPaidRevenue,
         totalPaidRevenue: txSummary.totalPaidRevenue,
