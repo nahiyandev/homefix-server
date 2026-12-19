@@ -23,6 +23,7 @@ const REGISTER_ALLOWED_FIELDS = [
   "clinic",
   "location",
   "licenseNumber",
+  "licenseDocumentUrl",
   "experienceYears",
 ] as const;
 
@@ -54,6 +55,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
     clinic,
     location,
     licenseNumber,
+    licenseDocumentUrl,
     experienceYears,
   } = validation.data;
 
@@ -95,6 +97,9 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       ...(role === "operator" && clinic ? { clinic } : {}),
       ...(role === "operator" && location ? { location } : {}),
       ...(role === "operator" && licenseNumber ? { licenseNumber } : {}),
+      ...(role === "operator" && licenseDocumentUrl
+        ? { licenseDocumentUrl }
+        : {}),
       ...(role === "operator" && typeof experienceYears === "number"
         ? { experienceYears }
         : {}),

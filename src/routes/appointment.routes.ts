@@ -6,8 +6,10 @@ import {
   getAppointmentById,
   getDoctorAppointments,
   getMyAppointments,
+  updateAppointmentAttendance,
   updateAppointmentStatus,
 } from "../controllers/appointment.controller";
+import { downloadConsultationNotesPdf } from "../controllers/notes.controller";
 import { authenticate, requireRole } from "../middleware/auth.middleware";
 
 const appointmentRouter = Router();
@@ -45,8 +47,21 @@ appointmentRouter.patch(
 appointmentRouter.patch(
   "/:id/status",
   authenticate,
-  requireRole("operator"),
+  requireRole("operator", "admin"),
   updateAppointmentStatus
+);
+
+appointmentRouter.patch(
+  "/:id/attendance",
+  authenticate,
+  requireRole("operator"),
+  updateAppointmentAttendance
+);
+
+appointmentRouter.get(
+  "/:id/notes-pdf",
+  authenticate,
+  downloadConsultationNotesPdf
 );
 
 appointmentRouter.post(

@@ -17,6 +17,7 @@ interface OperatorSummaryAgg {
   totalAppointments: number;
   pendingCount: number;
   confirmedCount: number;
+  inProgressCount: number;
   completedCount: number;
   cancelledCount: number;
   totalRevenue: number;
@@ -76,6 +77,9 @@ export const getOperatorAnalytics = async (
             confirmedCount: {
               $sum: { $cond: [{ $eq: ["$status", "Confirmed"] }, 1, 0] },
             },
+            inProgressCount: {
+              $sum: { $cond: [{ $eq: ["$status", "In-Progress"] }, 1, 0] },
+            },
             completedCount: {
               $sum: { $cond: [{ $eq: ["$status", "Completed"] }, 1, 0] },
             },
@@ -120,6 +124,7 @@ export const getOperatorAnalytics = async (
             totalAppointments: 1,
             pendingCount: 1,
             confirmedCount: 1,
+            inProgressCount: 1,
             completedCount: 1,
             cancelledCount: 1,
             totalRevenue: 1,
@@ -270,6 +275,7 @@ export const getOperatorAnalytics = async (
       totalAppointments: 0,
       pendingCount: 0,
       confirmedCount: 0,
+      inProgressCount: 0,
       completedCount: 0,
       cancelledCount: 0,
       totalRevenue: 0,
@@ -283,11 +289,13 @@ export const getOperatorAnalytics = async (
         totalAppointments: summary.totalAppointments,
         pendingCount: summary.pendingCount,
         confirmedCount: summary.confirmedCount,
+        inProgressCount: summary.inProgressCount,
         completedCount: summary.completedCount,
         cancelledCount: summary.cancelledCount,
         statusCounts: {
           Pending: summary.pendingCount,
           Confirmed: summary.confirmedCount,
+          "In-Progress": summary.inProgressCount,
           Completed: summary.completedCount,
           Cancelled: summary.cancelledCount,
         },

@@ -19,6 +19,7 @@ export interface RegistrationValidationResult {
     clinic?: string;
     location?: string;
     licenseNumber?: string;
+    licenseDocumentUrl?: string;
     experienceYears?: number;
   };
 }
@@ -99,6 +100,7 @@ export const validateRegistrationInput = (
   let clinic: string | undefined;
   let location: string | undefined;
   let licenseNumber: string | undefined;
+  let licenseDocumentUrl: string | undefined;
   let experienceYears: number | undefined;
 
   if (rawRole === "operator") {
@@ -128,6 +130,29 @@ export const validateRegistrationInput = (
         return { valid: false, error: "BMDC registration number must be a string." };
       }
       licenseNumber = body.licenseNumber.trim() || undefined;
+    }
+
+    if (
+      body.licenseDocumentUrl !== undefined &&
+      body.licenseDocumentUrl !== ""
+    ) {
+      if (typeof body.licenseDocumentUrl !== "string") {
+        return { valid: false, error: "License document URL must be a string." };
+      }
+      const trimmedDoc = body.licenseDocumentUrl.trim();
+      const isHttp = /^https?:\/\//i.test(trimmedDoc);
+      const isSafeDataUrl =
+        /^data:(image\/(jpeg|png|webp|gif)|application\/pdf);base64,/i.test(
+          trimmedDoc
+        );
+      if (!isHttp && !isSafeDataUrl) {
+        return {
+          valid: false,
+          error:
+            "License document must be an uploaded image/PDF or valid http/https URL.",
+        };
+      }
+      licenseDocumentUrl = trimmedDoc;
     }
 
     if (
@@ -174,6 +199,7 @@ export const validateRegistrationInput = (
       ...(clinic ? { clinic } : {}),
       ...(location ? { location } : {}),
       ...(licenseNumber ? { licenseNumber } : {}),
+      ...(licenseDocumentUrl ? { licenseDocumentUrl } : {}),
       ...(typeof experienceYears === "number" ? { experienceYears } : {}),
     },
   };

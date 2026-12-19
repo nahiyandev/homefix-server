@@ -72,7 +72,11 @@ export const getAdminAnalytics = async (
             totalAppointments: { $sum: 1 },
             activeAppointments: {
               $sum: {
-                $cond: [{ $in: ["$status", ["Pending", "Confirmed"]] }, 1, 0],
+                $cond: [
+                  { $in: ["$status", ["Pending", "Confirmed", "In-Progress"]] },
+                  1,
+                  0,
+                ],
               },
             },
             totalRevenue: {
@@ -304,6 +308,9 @@ export const getPendingDoctors = async (
           ...(doc.clinic ? { clinic: doc.clinic } : {}),
           ...(doc.location ? { location: doc.location } : {}),
           ...(doc.licenseNumber ? { licenseNumber: doc.licenseNumber } : {}),
+          ...(doc.licenseDocumentUrl
+            ? { licenseDocumentUrl: doc.licenseDocumentUrl }
+            : {}),
           ...(typeof doc.experienceYears === "number"
             ? { experienceYears: doc.experienceYears }
             : {}),
@@ -701,6 +708,7 @@ interface AdminAppointmentAggRow {
 const ADMIN_STATUS_MAP: Record<string, string> = {
   pending: "Pending",
   confirmed: "Confirmed",
+  "in-progress": "In-Progress",
   completed: "Completed",
   cancelled: "Cancelled",
 };

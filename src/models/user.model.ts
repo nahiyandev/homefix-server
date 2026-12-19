@@ -17,6 +17,7 @@ export interface PublicUser {
   consultationFee?: number;
   location?: string;
   licenseNumber?: string;
+  licenseDocumentUrl?: string;
   experienceYears?: number;
   isVerified?: boolean;
   rejectionReason?: string;
@@ -39,6 +40,7 @@ export interface PublicDoctor {
   consultationFee?: number;
   location?: string;
   licenseNumber?: string;
+  licenseDocumentUrl?: string;
   experienceYears?: number;
   isVerified: boolean;
   averageRating: number | null;
@@ -59,6 +61,7 @@ export interface IUser extends Document {
   consultationFee?: number;
   location?: string;
   licenseNumber?: string;
+  licenseDocumentUrl?: string;
   experienceYears?: number;
   isVerified?: boolean;
   rejectionReason?: string;
@@ -136,6 +139,11 @@ const userSchema = new Schema<IUser>(
       trim: true,
       default: undefined,
     },
+    licenseDocumentUrl: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
     experienceYears: {
       type: Number,
       min: [0, "Years of experience cannot be negative"],
@@ -192,6 +200,7 @@ userSchema.pre("save", async function prepareUserDocument() {
     this.consultationFee = undefined;
     this.location = undefined;
     this.licenseNumber = undefined;
+    this.licenseDocumentUrl = undefined;
     this.experienceYears = undefined;
     this.isVerified = undefined;
   }
@@ -231,6 +240,9 @@ userSchema.methods.toPublicUser = function toPublicUser(): PublicUser {
     }
     if (this.location) result.location = this.location;
     if (this.licenseNumber) result.licenseNumber = this.licenseNumber;
+    if (this.licenseDocumentUrl) {
+      result.licenseDocumentUrl = this.licenseDocumentUrl;
+    }
     if (typeof this.experienceYears === "number") {
       result.experienceYears = this.experienceYears;
     }

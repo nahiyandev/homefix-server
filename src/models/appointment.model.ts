@@ -3,10 +3,18 @@ import mongoose, { type Document, type Model, Schema } from "mongoose";
 export const APPOINTMENT_STATUSES = [
   "Pending",
   "Confirmed",
+  "In-Progress",
   "Completed",
   "Cancelled",
 ] as const;
 export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number];
+
+export const ATTENDANCE_STATUSES = [
+  "Not Marked",
+  "Present",
+  "Absent",
+] as const;
+export type AttendanceStatus = (typeof ATTENDANCE_STATUSES)[number];
 
 export const PAYMENT_STATUSES = [
   "Paid",
@@ -32,6 +40,7 @@ export interface IAppointment extends Document {
   medicalHistory?: string;
   meetingLink?: string;
   status: AppointmentStatus;
+  attendance: AttendanceStatus;
   paymentStatus: AppointmentPaymentStatus;
   transactionId?: string;
   consultationFee: number;
@@ -94,6 +103,11 @@ const appointmentSchema = new Schema<IAppointment>(
       type: String,
       enum: APPOINTMENT_STATUSES,
       default: "Pending",
+    },
+    attendance: {
+      type: String,
+      enum: ATTENDANCE_STATUSES,
+      default: "Not Marked",
     },
     paymentStatus: {
       type: String,

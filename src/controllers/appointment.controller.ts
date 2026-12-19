@@ -126,6 +126,7 @@ const formatAppointment = (doc: {
   medicalHistory?: string;
   meetingLink?: string;
   status: string;
+  attendance?: string;
   paymentStatus: string;
   transactionId?: string;
   consultationFee: number;
@@ -166,6 +167,7 @@ const formatAppointment = (doc: {
     ...(doc.medicalHistory ? { medicalHistory: doc.medicalHistory } : {}),
     ...(doc.meetingLink ? { meetingLink: doc.meetingLink } : {}),
     status: doc.status,
+    attendance: doc.attendance || "Not Marked",
     paymentStatus: doc.paymentStatus,
     ...(doc.transactionId ? { transactionId: doc.transactionId } : {}),
     consultationFee: doc.consultationFee,
@@ -188,6 +190,7 @@ const formatDoctorAppointment = (
     medicalHistory?: string;
     meetingLink?: string;
     status: string;
+    attendance?: string;
     paymentStatus: string;
     transactionId?: string;
     consultationFee: number;
@@ -222,6 +225,7 @@ const formatDoctorAppointment = (
     ...(doc.medicalHistory ? { medicalHistory: doc.medicalHistory } : {}),
     ...(doc.meetingLink ? { meetingLink: doc.meetingLink } : {}),
     status: doc.status,
+    attendance: doc.attendance || "Not Marked",
     paymentStatus: doc.paymentStatus,
     ...(doc.transactionId ? { transactionId: doc.transactionId } : {}),
     consultationFee: doc.consultationFee,
@@ -260,7 +264,7 @@ export const getMyAppointments = async (
     };
 
     if (statusParam === "upcoming") {
-      filter.status = { $in: ["Pending", "Confirmed"] };
+      filter.status = { $in: ["Pending", "Confirmed", "In-Progress"] };
     } else if (statusParam === "completed") {
       filter.status = "Completed";
     } else if (statusParam === "cancelled") {
@@ -269,6 +273,8 @@ export const getMyAppointments = async (
       filter.status = "Pending";
     } else if (statusParam === "confirmed") {
       filter.status = "Confirmed";
+    } else if (statusParam === "in-progress" || statusParam === "in_progress") {
+      filter.status = "In-Progress";
     }
 
     const [appointments, totalItems] = await Promise.all([
@@ -451,11 +457,13 @@ export const getDoctorAppointments = async (
     };
 
     if (statusParam === "upcoming") {
-      filter.status = { $in: ["Pending", "Confirmed"] };
+      filter.status = { $in: ["Pending", "Confirmed", "In-Progress"] };
     } else if (statusParam === "pending") {
       filter.status = "Pending";
     } else if (statusParam === "confirmed") {
       filter.status = "Confirmed";
+    } else if (statusParam === "in-progress" || statusParam === "in_progress") {
+      filter.status = "In-Progress";
     } else if (statusParam === "completed") {
       filter.status = "Completed";
     } else if (statusParam === "cancelled") {
@@ -548,19 +556,26 @@ export const updateAppointmentStatus = async (
   if (
     nextStatus &&
     nextStatus !== "Confirmed" &&
+    nextStatus !== "In-Progress" &&
     nextStatus !== "Completed" &&
     nextStatus !== "Cancelled"
   ) {
     sendError(
       res,
       400,
-      "Status must be 'Confirmed', 'Completed', or 'Cancelled'."
+      "Status must be 'Confirmed', 'In-Progress', 'Completed', or 'Cancelled'."
     );
     return;
   }
 
-  const parsedNextStatus: "Confirmed" | "Completed" | "Cancelled" | "" =
+  const parsedNextStatus:
+    | "Confirmed"
+    | "In-Progress"
+    | "Completed"
+    | "Cancelled"
+    | "" =
     nextStatus === "Confirmed" ||
+    nextStatus === "In-Progress" ||
     nextStatus === "Completed" ||
     nextStatus === "Cancelled"
       ? nextStatus
@@ -597,7 +612,10 @@ export const updateAppointmentStatus = async (
       return;
     }
 
-    if (String(appointment.doctor) !== String(req.user._id)) {
+    if (
+      req.user.role !== "admin" &&
+      String(appointment.doctor) !== String(req.user._id)
+    ) {
       sendError(res, 404, "Appointment not found.");
       return;
     }
@@ -627,28 +645,42 @@ export const updateAppointmentStatus = async (
     }
 
     const previousStatus = appointment.status;
-    if (parsedNextStatus) {
-      if (
-        parsedNextStatus === "Confirmed" &&
-        appointment.paymentStatus !== "Paid"
-      ) {
-        sendError(
-          res,
-          400,
-          "Appointment must be paid before it can be confirmed."
-        );
-        return;
-      }
-      if (
-        parsedNextStatus === "Cancelled" &&
-        appointment.status !== "Pending"
-      ) {
-        sendError(
-          res,
-          400,
-          "Only pending appointments can be cancelled by the specialist."
-        );
-        return;
+    if (parsedNextStatus && parsedNextStatus !== previousStatus) {
+      if (parsedNextStatus === "Cancelled") {
+        // Any active status (Pending, Confirmed, In-Progress) can transition to Cancelled
+        if (previousStatus === "Completed") {
+          sendError(
+            res,
+            400,
+            "Completed appointments cannot be cancelled."
+          );
+          return;
+        }
+      } else {
+        const VALID_NEXT: Record<string, string> = {
+          Pending: "Confirmed",
+          Confirmed: "In-Progress",
+          "In-Progress": "Completed",
+        };
+        if (VALID_NEXT[previousStatus] !== parsedNextStatus) {
+          sendError(
+            res,
+            400,
+            `Invalid status transition from '${previousStatus}' to '${parsedNextStatus}'. Allowed flow: Pending -> Confirmed -> In-Progress -> Completed.`
+          );
+          return;
+        }
+        if (
+          parsedNextStatus === "Confirmed" &&
+          appointment.paymentStatus !== "Paid"
+        ) {
+          sendError(
+            res,
+            400,
+            "Appointment must be paid before it can be confirmed."
+          );
+          return;
+        }
       }
       appointment.status = parsedNextStatus;
     }
@@ -674,15 +706,19 @@ export const updateAppointmentStatus = async (
       const notifTitle =
         parsedNextStatus === "Confirmed"
           ? "Appointment Confirmed"
-          : parsedNextStatus === "Completed"
-            ? "Appointment Completed"
-            : "Appointment Cancelled";
+          : parsedNextStatus === "In-Progress"
+            ? "Consultation Started"
+            : parsedNextStatus === "Completed"
+              ? "Appointment Completed"
+              : "Appointment Cancelled";
       const notifMessage =
         parsedNextStatus === "Confirmed"
           ? `Dr. ${req.user.name} confirmed your appointment on ${dateLabel} at ${appointment.slotTime}.`
-          : parsedNextStatus === "Completed"
-            ? `Dr. ${req.user.name} marked your consultation on ${dateLabel} as completed.`
-            : `Dr. ${req.user.name} cancelled your pending appointment on ${dateLabel} at ${appointment.slotTime}.`;
+          : parsedNextStatus === "In-Progress"
+            ? `Dr. ${req.user.name} has started your consultation for ${dateLabel} at ${appointment.slotTime}.`
+            : parsedNextStatus === "Completed"
+              ? `Dr. ${req.user.name} marked your consultation on ${dateLabel} as completed.`
+              : `Dr. ${req.user.name} cancelled your appointment on ${dateLabel} at ${appointment.slotTime}.`;
 
       await createNotification({
         recipient: patientRecipientId,
@@ -714,6 +750,79 @@ export const updateAppointmentStatus = async (
     });
   } catch {
     sendError(res, 500, "Failed to update appointment status.");
+  }
+};
+
+export const updateAppointmentAttendance = async (
+  req: AuthenticatedRequest,
+  res: Response
+): Promise<void> => {
+  if (!req.user) {
+    sendError(res, 401, "Authentication required.");
+    return;
+  }
+
+  const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    sendError(res, 404, "Appointment not found.");
+    return;
+  }
+
+  const guard = validateAllowedBody(req.body, ["attendance"]);
+  if (!guard.ok) {
+    sendError(res, 403, guard.message);
+    return;
+  }
+
+  const nextAttendance =
+    typeof guard.data.attendance === "string"
+      ? guard.data.attendance.trim()
+      : "";
+
+  if (nextAttendance !== "Present" && nextAttendance !== "Absent") {
+    sendError(
+      res,
+      400,
+      "Attendance must be either 'Present' or 'Absent'.",
+      "VALIDATION_ERROR"
+    );
+    return;
+  }
+
+  try {
+    const appointment = await Appointment.findById(id).populate("slot", "mode");
+
+    if (!appointment) {
+      sendError(res, 404, "Appointment not found.");
+      return;
+    }
+
+    if (String(appointment.doctor) !== String(req.user._id)) {
+      sendError(
+        res,
+        403,
+        "Only the assigned specialist can mark patient attendance."
+      );
+      return;
+    }
+
+    appointment.attendance = nextAttendance;
+    await appointment.save();
+    await appointment.populate("patient", PATIENT_PUBLIC_SELECT);
+
+    const existingRx = await Prescription.findOne({
+      appointment: appointment._id,
+    }).sort({ createdAt: -1 });
+
+    res.status(200).json({
+      status: "ok",
+      appointment: formatDoctorAppointment(
+        appointment as unknown as Parameters<typeof formatDoctorAppointment>[0],
+        existingRx
+      ),
+    });
+  } catch {
+    sendError(res, 500, "Failed to update patient attendance.");
   }
 };
 
