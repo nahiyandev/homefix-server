@@ -17,6 +17,7 @@ export interface PublicUser {
   consultationFee?: number;
   location?: string;
   licenseNumber?: string;
+  experienceYears?: number;
   isVerified?: boolean;
   rejectionReason?: string;
   isSuspended: boolean;
@@ -38,6 +39,7 @@ export interface PublicDoctor {
   consultationFee?: number;
   location?: string;
   licenseNumber?: string;
+  experienceYears?: number;
   isVerified: boolean;
   averageRating: number | null;
   reviewCount: number;
@@ -57,6 +59,7 @@ export interface IUser extends Document {
   consultationFee?: number;
   location?: string;
   licenseNumber?: string;
+  experienceYears?: number;
   isVerified?: boolean;
   rejectionReason?: string;
   isSuspended: boolean;
@@ -133,6 +136,12 @@ const userSchema = new Schema<IUser>(
       trim: true,
       default: undefined,
     },
+    experienceYears: {
+      type: Number,
+      min: [0, "Years of experience cannot be negative"],
+      max: [80, "Years of experience is unrealistic"],
+      default: undefined,
+    },
     isVerified: {
       type: Boolean,
       default: undefined,
@@ -183,6 +192,7 @@ userSchema.pre("save", async function prepareUserDocument() {
     this.consultationFee = undefined;
     this.location = undefined;
     this.licenseNumber = undefined;
+    this.experienceYears = undefined;
     this.isVerified = undefined;
   }
 
@@ -221,6 +231,9 @@ userSchema.methods.toPublicUser = function toPublicUser(): PublicUser {
     }
     if (this.location) result.location = this.location;
     if (this.licenseNumber) result.licenseNumber = this.licenseNumber;
+    if (typeof this.experienceYears === "number") {
+      result.experienceYears = this.experienceYears;
+    }
     result.isVerified = Boolean(this.isVerified);
     if (this.rejectionReason) result.rejectionReason = this.rejectionReason;
   }
@@ -249,6 +262,9 @@ userSchema.methods.toPublicDoctor = function toPublicDoctor(
   }
   if (this.location) result.location = this.location;
   if (this.licenseNumber) result.licenseNumber = this.licenseNumber;
+  if (typeof this.experienceYears === "number") {
+    result.experienceYears = this.experienceYears;
+  }
 
   return result;
 };

@@ -10,6 +10,7 @@ export interface ITransaction extends Document {
   amount: number;
   method: string;
   transactionId: string;
+  cardLast4?: string;
   status: TransactionStatus;
   createdAt: Date;
 }
@@ -46,6 +47,11 @@ const transactionSchema = new Schema<ITransaction>(
       required: [true, "Transaction ID is required"],
       unique: true,
       trim: true,
+    },
+    cardLast4: {
+      type: String,
+      trim: true,
+      default: undefined,
     },
     status: {
       type: String,

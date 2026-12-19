@@ -32,6 +32,7 @@ interface AggregatedDoctorRow {
   consultationFee?: number;
   location?: string;
   licenseNumber?: string;
+  experienceYears?: number;
   isVerified?: boolean;
   createdAt: Date;
   averageRating: number | null;
@@ -50,6 +51,9 @@ const formatAggregatedDoctor = (doc: AggregatedDoctorRow) => ({
     : {}),
   ...(doc.location ? { location: doc.location } : {}),
   ...(doc.licenseNumber ? { licenseNumber: doc.licenseNumber } : {}),
+  ...(typeof doc.experienceYears === "number"
+    ? { experienceYears: doc.experienceYears }
+    : {}),
   isVerified: Boolean(doc.isVerified),
   averageRating:
     typeof doc.averageRating === "number"

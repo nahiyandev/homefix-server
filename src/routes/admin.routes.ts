@@ -16,6 +16,10 @@ import {
   getAdminDepartments,
   updateAdminDepartment,
 } from "../controllers/department.controller";
+import {
+  getAdminSettings,
+  updateAdminSettings,
+} from "../controllers/settings.controller";
 import { authenticate, requireRole } from "../middleware/auth.middleware";
 
 const adminRouter = Router();
@@ -35,5 +39,7 @@ adminRouter.get("/departments", getAdminDepartments);
 adminRouter.post("/departments", createAdminDepartment);
 adminRouter.patch("/departments/:id", updateAdminDepartment);
 adminRouter.delete("/departments/:id", deleteAdminDepartment);
+adminRouter.get("/settings", getAdminSettings);
+adminRouter.put("/settings", updateAdminSettings);
 
 export default adminRouter;

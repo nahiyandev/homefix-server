@@ -31,6 +31,7 @@
     "mongoose": "^9.13.6",
     "multer": "^2.5.0",
     "pdf-lib": "^1.17.1",
+    "qrcode": "^1.5.4",
     "stripe": "^23.4.0"
   },
   "devDependencies": {
@@ -40,6 +41,7 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/multer": "^2.3.0",
     "@types/node": "^26.6.12",
+    "@types/qrcode": "^1.5.6",
     "tsx": "^4.23.16",
     "typescript": "^7.0.2"
   }

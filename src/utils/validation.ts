@@ -14,6 +14,12 @@ export interface RegistrationValidationResult {
     password: string;
     role: RegistrationRole;
     profileImage?: string;
+    department?: string;
+    consultationFee?: number;
+    clinic?: string;
+    location?: string;
+    licenseNumber?: string;
+    experienceYears?: number;
   };
 }
 
@@ -88,6 +94,73 @@ export const validateRegistrationInput = (
     }
   }
 
+  let department: string | undefined;
+  let consultationFee: number | undefined;
+  let clinic: string | undefined;
+  let location: string | undefined;
+  let licenseNumber: string | undefined;
+  let experienceYears: number | undefined;
+
+  if (rawRole === "operator") {
+    if (body.department !== undefined && body.department !== "") {
+      if (typeof body.department !== "string") {
+        return { valid: false, error: "Department must be a string." };
+      }
+      department = body.department.trim() || undefined;
+    }
+
+    if (body.clinic !== undefined && body.clinic !== "") {
+      if (typeof body.clinic !== "string") {
+        return { valid: false, error: "Clinic must be a string." };
+      }
+      clinic = body.clinic.trim() || undefined;
+    }
+
+    if (body.location !== undefined && body.location !== "") {
+      if (typeof body.location !== "string") {
+        return { valid: false, error: "Location must be a string." };
+      }
+      location = body.location.trim() || undefined;
+    }
+
+    if (body.licenseNumber !== undefined && body.licenseNumber !== "") {
+      if (typeof body.licenseNumber !== "string") {
+        return { valid: false, error: "BMDC registration number must be a string." };
+      }
+      licenseNumber = body.licenseNumber.trim() || undefined;
+    }
+
+    if (
+      body.consultationFee !== undefined &&
+      body.consultationFee !== "" &&
+      body.consultationFee !== null
+    ) {
+      const fee = Number(body.consultationFee);
+      if (!Number.isFinite(fee) || fee <= 0) {
+        return {
+          valid: false,
+          error: "Consultation fee must be a positive number.",
+        };
+      }
+      consultationFee = fee;
+    }
+
+    if (
+      body.experienceYears !== undefined &&
+      body.experienceYears !== "" &&
+      body.experienceYears !== null
+    ) {
+      const years = Number(body.experienceYears);
+      if (!Number.isFinite(years) || years < 0 || years > 80) {
+        return {
+          valid: false,
+          error: "Years of experience must be a number between 0 and 80.",
+        };
+      }
+      experienceYears = Math.floor(years);
+    }
+  }
+
   return {
     valid: true,
     data: {
@@ -96,6 +169,12 @@ export const validateRegistrationInput = (
       password,
       role: rawRole,
       ...(profileImage ? { profileImage } : {}),
+      ...(department ? { department } : {}),
+      ...(typeof consultationFee === "number" ? { consultationFee } : {}),
+      ...(clinic ? { clinic } : {}),
+      ...(location ? { location } : {}),
+      ...(licenseNumber ? { licenseNumber } : {}),
+      ...(typeof experienceYears === "number" ? { experienceYears } : {}),
     },
   };
 };

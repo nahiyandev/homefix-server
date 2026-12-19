@@ -209,6 +209,9 @@ export const getPendingDoctors = async (
           ...(doc.clinic ? { clinic: doc.clinic } : {}),
           ...(doc.location ? { location: doc.location } : {}),
           ...(doc.licenseNumber ? { licenseNumber: doc.licenseNumber } : {}),
+          ...(typeof doc.experienceYears === "number"
+            ? { experienceYears: doc.experienceYears }
+            : {}),
           ...(doc.bio ? { bio: doc.bio } : {}),
           ...(typeof doc.consultationFee === "number"
             ? { consultationFee: doc.consultationFee }

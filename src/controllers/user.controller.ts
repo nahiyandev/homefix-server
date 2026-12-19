@@ -22,6 +22,7 @@ const OPERATOR_PROFILE_ALLOWED_FIELDS = [
   "location",
   "licenseNumber",
   "consultationFee",
+  "experienceYears",
 ] as const;
 
 const isValidHttpUrl = (value: string): boolean => {
@@ -150,6 +151,23 @@ export const updateProfile = async (
         return;
       }
       user.consultationFee = fee;
+    }
+
+    if (body.experienceYears !== undefined) {
+      if (body.experienceYears === "" || body.experienceYears === null) {
+        user.experienceYears = undefined;
+      } else {
+        const years = Number(body.experienceYears);
+        if (!Number.isFinite(years) || years < 0 || years > 80) {
+          sendError(
+            res,
+            400,
+            "Years of experience must be a number between 0 and 80."
+          );
+          return;
+        }
+        user.experienceYears = Math.floor(years);
+      }
     }
   }
 

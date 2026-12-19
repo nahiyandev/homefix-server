@@ -2,6 +2,7 @@ import crypto from "crypto";
 import type { Request, Response } from "express";
 import { OAuth2Client } from "google-auth-library";
 import { env } from "../config/env";
+import { Department } from "../models/department.model";
 import { User } from "../models/user.model";
 import type { AuthenticatedRequest } from "../types/auth-request";
 import { validateAllowedBody } from "../utils/field-guard";
@@ -17,7 +18,16 @@ const REGISTER_ALLOWED_FIELDS = [
   "password",
   "role",
   "profileImage",
+  "department",
+  "consultationFee",
+  "clinic",
+  "location",
+  "licenseNumber",
+  "experienceYears",
 ] as const;
+
+const escapeRegex = (value: string): string =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export const register = async (req: Request, res: Response): Promise<void> => {
   const guard = validateAllowedBody(req.body, REGISTER_ALLOWED_FIELDS);
@@ -33,7 +43,19 @@ export const register = async (req: Request, res: Response): Promise<void> => {
     return;
   }
 
-  const { name, email, password, role, profileImage } = validation.data;
+  const {
+    name,
+    email,
+    password,
+    role,
+    profileImage,
+    department,
+    consultationFee,
+    clinic,
+    location,
+    licenseNumber,
+    experienceYears,
+  } = validation.data;
 
   try {
     const existingUser = await User.findOne({ email });
@@ -42,12 +64,40 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
+    let resolvedDepartment = department;
+    if (role === "operator" && department) {
+      const managedDept = await Department.findOne({
+        name: new RegExp(`^${escapeRegex(department)}$`, "i"),
+      });
+      if (!managedDept) {
+        sendError(
+          res,
+          400,
+          "Please select one of the managed SafeCare departments."
+        );
+        return;
+      }
+      resolvedDepartment = managedDept.name;
+    }
+
     const user = await User.create({
       name,
       email,
       password,
       role,
       ...(profileImage ? { profileImage } : {}),
+      ...(role === "operator" && resolvedDepartment
+        ? { department: resolvedDepartment }
+        : {}),
+      ...(role === "operator" && typeof consultationFee === "number"
+        ? { consultationFee }
+        : {}),
+      ...(role === "operator" && clinic ? { clinic } : {}),
+      ...(role === "operator" && location ? { location } : {}),
+      ...(role === "operator" && licenseNumber ? { licenseNumber } : {}),
+      ...(role === "operator" && typeof experienceYears === "number"
+        ? { experienceYears }
+        : {}),
     });
 
     const token = signAuthToken({

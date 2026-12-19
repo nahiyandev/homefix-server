@@ -13,6 +13,7 @@ import {
 import {
   constructStripeWebhookEvent,
   initiateStripeCheckoutSession,
+  retrieveStripeCardLast4,
 } from "../services/stripe.service";
 import type { AuthenticatedRequest } from "../types/auth-request";
 import { validateAllowedBody } from "../utils/field-guard";
@@ -60,11 +61,12 @@ const upsertPaidTransaction = async (
   appointment: IAppointment,
   tranId: string,
   amount: number,
-  method = "SSLCommerz"
+  method = "SSLCommerz",
+  cardLast4?: string
 ): Promise<void> => {
   const effectiveTranId = appointment.transactionId || tranId;
   try {
-    await Transaction.findOneAndUpdate(
+    const existing = await Transaction.findOneAndUpdate(
       { transactionId: effectiveTranId },
       {
         $setOnInsert: {
@@ -74,11 +76,17 @@ const upsertPaidTransaction = async (
           amount: amount > 0 ? amount : appointment.consultationFee,
           method,
           transactionId: effectiveTranId,
+          ...(cardLast4 ? { cardLast4 } : {}),
           status: "Paid",
         },
       },
       { upsert: true, new: true }
     );
+
+    if (existing && cardLast4 && !existing.cardLast4) {
+      existing.cardLast4 = cardLast4;
+      await existing.save();
+    }
   } catch (txError) {
     if (!isDuplicateKeyError(txError)) {
       throw txError;
@@ -91,11 +99,12 @@ export const finalizeSuccessfulPayment = async (
   appointment: IAppointment,
   tranId: string,
   amount: number,
-  method = "SSLCommerz"
+  method = "SSLCommerz",
+  cardLast4?: string
 ): Promise<void> => {
   // Idempotent: if already Paid, ensure Transaction exists without duplicating
   if (appointment.paymentStatus === "Paid") {
-    await upsertPaidTransaction(appointment, tranId, amount, method);
+    await upsertPaidTransaction(appointment, tranId, amount, method, cardLast4);
     return;
   }
 
@@ -113,7 +122,7 @@ export const finalizeSuccessfulPayment = async (
     // Re-read appointment: if a concurrent callback/IPN/webhook already marked it Paid, treat as success
     const latest = await Appointment.findById(appointment._id);
     if (latest && latest.paymentStatus === "Paid") {
-      await upsertPaidTransaction(latest, tranId, amount, method);
+      await upsertPaidTransaction(latest, tranId, amount, method, cardLast4);
       return;
     }
 
@@ -127,7 +136,7 @@ export const finalizeSuccessfulPayment = async (
     );
   }
 
-  await upsertPaidTransaction(appointment, tranId, amount, method);
+  await upsertPaidTransaction(appointment, tranId, amount, method, cardLast4);
 };
 
 export const getMyPayments = async (
@@ -152,6 +161,7 @@ export const getMyPayments = async (
         amount: tx.amount,
         method: tx.method,
         transactionId: tx.transactionId,
+        ...(tx.cardLast4 ? { cardLast4: tx.cardLast4 } : {}),
         status: tx.status,
         date: tx.createdAt,
         createdAt: tx.createdAt,
@@ -605,11 +615,14 @@ export const handleStripeWebhook = async (
       return;
     }
 
+    const cardLast4 = await retrieveStripeCardLast4(session.payment_intent);
+
     await finalizeSuccessfulPayment(
       appointment,
       tranId || appointment.transactionId || "",
       paidAmount,
-      "stripe"
+      "stripe",
+      cardLast4
     );
 
     res.status(200).json({

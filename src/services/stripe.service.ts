@@ -103,3 +103,42 @@ export const constructStripeWebhookEvent = (
 
   return Stripe.webhooks.constructEvent(rawBody, signature, webhookSecret);
 };
+
+export const retrieveStripeCardLast4 = async (
+  paymentIntentRef: string | Stripe.PaymentIntent | null | undefined
+): Promise<string | undefined> => {
+  const paymentIntentId =
+    typeof paymentIntentRef === "string"
+      ? paymentIntentRef.trim()
+      : paymentIntentRef && typeof paymentIntentRef === "object"
+        ? paymentIntentRef.id
+        : "";
+
+  if (!paymentIntentId) {
+    return undefined;
+  }
+
+  try {
+    const stripe = getStripeClient();
+    const paymentIntent = await stripe.paymentIntents.retrieve(
+      paymentIntentId,
+      { expand: ["latest_charge"] }
+    );
+
+    const latestCharge = paymentIntent.latest_charge;
+    if (latestCharge && typeof latestCharge === "object") {
+      const last4 = latestCharge.payment_method_details?.card?.last4;
+      if (typeof last4 === "string" && /^\d{4}$/.test(last4)) {
+        return last4;
+      }
+    }
+  } catch (error) {
+    // Non-fatal: never block payment finalization if card metadata lookup fails
+    console.warn(
+      "[SafeCare Stripe] Could not retrieve card last4:",
+      error instanceof Error ? error.message : String(error)
+    );
+  }
+
+  return undefined;
+};
