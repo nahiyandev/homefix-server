@@ -495,13 +495,26 @@ export const updateAppointmentStatus = async (
   const rawMeetingLink =
     typeof body.meetingLink === "string" ? body.meetingLink.trim() : "";
 
-  if (nextStatus && nextStatus !== "Confirmed" && nextStatus !== "Completed") {
-    sendError(res, 400, "Status must be either 'Confirmed' or 'Completed'.");
+  if (
+    nextStatus &&
+    nextStatus !== "Confirmed" &&
+    nextStatus !== "Completed" &&
+    nextStatus !== "Cancelled"
+  ) {
+    sendError(
+      res,
+      400,
+      "Status must be 'Confirmed', 'Completed', or 'Cancelled'."
+    );
     return;
   }
 
-  const parsedNextStatus: "Confirmed" | "Completed" | "" =
-    nextStatus === "Confirmed" || nextStatus === "Completed" ? nextStatus : "";
+  const parsedNextStatus: "Confirmed" | "Completed" | "Cancelled" | "" =
+    nextStatus === "Confirmed" ||
+    nextStatus === "Completed" ||
+    nextStatus === "Cancelled"
+      ? nextStatus
+      : "";
 
   if (!parsedNextStatus && !hasMeetingLinkField) {
     sendError(res, 400, "Provide a valid status or meetingLink to update.");
@@ -576,26 +589,56 @@ export const updateAppointmentStatus = async (
         );
         return;
       }
+      if (
+        parsedNextStatus === "Cancelled" &&
+        appointment.status !== "Pending"
+      ) {
+        sendError(
+          res,
+          400,
+          "Only pending appointments can be cancelled by the specialist."
+        );
+        return;
+      }
       appointment.status = parsedNextStatus;
     }
 
     const patientRecipientId = appointment.patient;
     await appointment.save();
+
+    if (parsedNextStatus === "Cancelled" && appointment.slot) {
+      const slotIdToRelease =
+        typeof appointment.slot === "object" && "_id" in appointment.slot
+          ? appointment.slot._id
+          : appointment.slot;
+      await Slot.updateOne(
+        { _id: slotIdToRelease },
+        { $set: { isBooked: false } }
+      );
+    }
+
     await appointment.populate("patient", PATIENT_PUBLIC_SELECT);
 
     const dateLabel = appointment.date.toISOString().slice(0, 10);
     if (parsedNextStatus && parsedNextStatus !== previousStatus) {
+      const notifTitle =
+        parsedNextStatus === "Confirmed"
+          ? "Appointment Confirmed"
+          : parsedNextStatus === "Completed"
+            ? "Appointment Completed"
+            : "Appointment Cancelled";
+      const notifMessage =
+        parsedNextStatus === "Confirmed"
+          ? `Dr. ${req.user.name} confirmed your appointment on ${dateLabel} at ${appointment.slotTime}.`
+          : parsedNextStatus === "Completed"
+            ? `Dr. ${req.user.name} marked your consultation on ${dateLabel} as completed.`
+            : `Dr. ${req.user.name} cancelled your pending appointment on ${dateLabel} at ${appointment.slotTime}.`;
+
       await createNotification({
         recipient: patientRecipientId,
         type: "appointment_updated",
-        title:
-          parsedNextStatus === "Confirmed"
-            ? "Appointment Confirmed"
-            : "Appointment Completed",
-        message:
-          parsedNextStatus === "Confirmed"
-            ? `Dr. ${req.user.name} confirmed your appointment on ${dateLabel} at ${appointment.slotTime}.`
-            : `Dr. ${req.user.name} marked your consultation on ${dateLabel} as completed.`,
+        title: notifTitle,
+        message: notifMessage,
         link: "/dashboard/patient/appointments",
       });
     } else if (hasMeetingLinkField && validatedMeetingLink) {
