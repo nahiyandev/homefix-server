@@ -1,11 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "http";
+import mongoose from "mongoose";
 import app from "../src/app";
 import { connectDatabase } from "../src/config/db";
 
 let dbReady: Promise<void> | null = null;
 
 const ensureDb = (): Promise<void> => {
-  if (!dbReady) {
+  if (!dbReady || mongoose.connection.readyState !== 1) {
     dbReady = connectDatabase({ exitOnFailure: false }).catch((err) => {
       dbReady = null;
       throw err;

@@ -7,6 +7,23 @@ export const getDatabaseStatus = (): DatabaseStatus => {
   return mongoose.connection.readyState === 1 ? "connected" : "disconnected";
 };
 
+export const checkDatabaseHealth = async (): Promise<DatabaseStatus> => {
+  try {
+    if (mongoose.connection.readyState !== 1 || !mongoose.connection.db) {
+      await connectDatabase({ exitOnFailure: false });
+    }
+
+    if (!mongoose.connection.db) {
+      return "disconnected";
+    }
+
+    await mongoose.connection.db.admin().ping();
+    return "connected";
+  } catch {
+    return "disconnected";
+  }
+};
+
 export interface ConnectDatabaseOptions {
   exitOnFailure?: boolean;
 }
