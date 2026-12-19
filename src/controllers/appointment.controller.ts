@@ -1,10 +1,14 @@
 import type { Response } from "express";
 import mongoose from "mongoose";
-import { Appointment } from "../models/appointment.model";
+import {
+  Appointment,
+  PENDING_HOLD_DURATION_MS,
+} from "../models/appointment.model";
 import { Prescription, type IPrescription } from "../models/prescription.model";
 import { Review } from "../models/review.model";
 import { Slot } from "../models/slot.model";
 import { User } from "../models/user.model";
+import { releaseExpiredHolds } from "../services/hold-expiry.service";
 import type { AuthenticatedRequest } from "../types/auth-request";
 import { validateAllowedBody } from "../utils/field-guard";
 import { buildPaginatedResponse, parsePagination } from "../utils/pagination";
@@ -152,6 +156,8 @@ export const getMyAppointments = async (
   }
 
   try {
+    await releaseExpiredHolds();
+
     const pagination = parsePagination(req.query);
     if (!pagination.ok) {
       sendError(res, 400, pagination.error.message, "VALIDATION_ERROR");
@@ -286,6 +292,10 @@ export const getDoctorAppointments = async (
   }
 
   try {
+    await releaseExpiredHolds({
+      doctorId: req.user._id as mongoose.Types.ObjectId,
+    });
+
     const pagination = parsePagination(req.query);
     if (!pagination.ok) {
       sendError(res, 400, pagination.error.message, "VALIDATION_ERROR");
@@ -644,6 +654,12 @@ export const createAppointment = async (
       targetSlotId = existingSlot._id as mongoose.Types.ObjectId;
     }
 
+    // 2b. Release any expired 30-minute pending hold on this slot before reserving
+    await releaseExpiredHolds({
+      doctorId: doctor._id as mongoose.Types.ObjectId,
+      slotId: targetSlotId,
+    });
+
     // 3. Atomic slot reservation — prevents race conditions when two patients click simultaneously
     const reservedSlot = await Slot.findOneAndUpdate(
       {
@@ -681,6 +697,11 @@ export const createAppointment = async (
         : (doctor.consultationFee ?? 0);
 
     try {
+      const createdAt = new Date();
+      const holdExpiresAt = new Date(
+        createdAt.getTime() + PENDING_HOLD_DURATION_MS
+      );
+
       const appointment = await Appointment.create({
         patient: req.user._id,
         doctor: doctor._id,
@@ -691,6 +712,8 @@ export const createAppointment = async (
         status: "Pending",
         paymentStatus: "Unpaid",
         consultationFee,
+        holdExpiresAt,
+        createdAt,
       });
 
       await appointment.populate("doctor", DOCTOR_PUBLIC_SELECT);

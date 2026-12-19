@@ -1,6 +1,7 @@
 import type { Response } from "express";
 import mongoose from "mongoose";
 import { SLOT_MODES, Slot, type ISlot, type SlotMode } from "../models/slot.model";
+import { releaseExpiredHolds } from "../services/hold-expiry.service";
 import type { AuthenticatedRequest } from "../types/auth-request";
 import {
   formatMinutesTo12Hour,
@@ -151,6 +152,10 @@ export const getMySlots = async (
   }
 
   try {
+    await releaseExpiredHolds({
+      doctorId: req.user._id as mongoose.Types.ObjectId,
+    });
+
     const slots = await Slot.find({ doctor: req.user._id });
 
     slots.sort((a, b) => {

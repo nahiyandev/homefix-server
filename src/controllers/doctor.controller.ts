@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { Appointment } from "../models/appointment.model";
 import { Slot } from "../models/slot.model";
 import { User } from "../models/user.model";
+import { releaseExpiredHolds } from "../services/hold-expiry.service";
 import { buildPaginatedResponse, parsePagination } from "../utils/pagination";
 import { getSingleDoctorRatingStats } from "../utils/ratings";
 import {
@@ -306,6 +307,10 @@ export const getDoctorPublicSlots = async (
       sendError(res, 404, "Verified specialist not found.");
       return;
     }
+
+    await releaseExpiredHolds({
+      doctorId: doctor._id as mongoose.Types.ObjectId,
+    });
 
     const todayUtc = getTodayUtcMidnight();
     const dateParam = getQueryString(req.query.date);

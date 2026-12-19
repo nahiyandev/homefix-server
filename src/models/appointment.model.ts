@@ -16,6 +16,8 @@ export const PAYMENT_STATUSES = [
 ] as const;
 export type AppointmentPaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
+export const PENDING_HOLD_DURATION_MS = 30 * 60 * 1000;
+
 export interface IAppointment extends Document {
   patient: mongoose.Types.ObjectId;
   doctor: mongoose.Types.ObjectId;
@@ -27,6 +29,7 @@ export interface IAppointment extends Document {
   paymentStatus: AppointmentPaymentStatus;
   transactionId?: string;
   consultationFee: number;
+  holdExpiresAt?: Date;
   createdAt: Date;
 }
 
@@ -81,6 +84,10 @@ const appointmentSchema = new Schema<IAppointment>(
       required: [true, "Consultation fee is required"],
       min: [0, "Consultation fee cannot be negative"],
     },
+    holdExpiresAt: {
+      type: Date,
+      default: undefined,
+    },
     createdAt: {
       type: Date,
       default: Date.now,
@@ -116,6 +123,8 @@ appointmentSchema.index(
     },
   }
 );
+
+appointmentSchema.index({ status: 1, paymentStatus: 1, holdExpiresAt: 1 });
 
 export const Appointment: Model<IAppointment> =
   (mongoose.models.Appointment as Model<IAppointment> | undefined) ||
