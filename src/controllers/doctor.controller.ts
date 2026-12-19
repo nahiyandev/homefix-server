@@ -314,7 +314,7 @@ export const getFeaturedDoctors = async (
       .map((id) => new mongoose.Types.ObjectId(id));
 
     let availableDoctorsNow = 0;
-    let liveDoctor: ReturnType<typeof formatAggregatedDoctor> | null = null;
+    let liveDoctors: Array<ReturnType<typeof formatAggregatedDoctor>> = [];
 
     if (availableDoctorObjectIds.length > 0) {
       const [availableCount, liveDocs] = await Promise.all([
@@ -331,17 +331,14 @@ export const getFeaturedDoctors = async (
           },
           ...buildRatingLookupStages(),
           { $sort: { _sortRating: -1, reviewCount: -1, createdAt: -1, name: 1 } },
-          { $limit: 1 },
+          { $limit: 10 },
         ]),
       ]);
 
       availableDoctorsNow = availableCount;
-      if (liveDocs[0]) {
-        liveDoctor = formatAggregatedDoctor(
-          liveDocs[0],
-          todayMap.get(String(liveDocs[0]._id))
-        );
-      }
+      liveDoctors = liveDocs.map((doc) =>
+        formatAggregatedDoctor(doc, todayMap.get(String(doc._id)))
+      );
     }
 
     res.status(200).json({
@@ -350,7 +347,8 @@ export const getFeaturedDoctors = async (
         formatAggregatedDoctor(doc, todayMap.get(String(doc._id)))
       ),
       availableDoctorsNow,
-      liveDoctor,
+      liveDoctor: liveDoctors[0] ?? null,
+      liveDoctors,
     });
   } catch {
     sendError(res, 500, "Failed to load featured specialists.");
