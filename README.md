@@ -5,7 +5,7 @@ SafeCare Server is the backend API for SafeCare, a telehealth and specialist car
 ## Live Links & Repositories
 
 - **Live Client:** https://safecare-health.vercel.app
-- **Live API (Render):** `https://safecare-server.onrender.com` *(update if your Render service URL differs)*
+- **Live API:** https://safecare-server.vercel.app
 - **Server Repository:** https://github.com/nahiyandev/safecare-server
 - **Client Repository:** https://github.com/nahiyandev/safecare-client
 
@@ -89,9 +89,9 @@ Avatar uploads (`POST /api/upload/avatar`) accept multipart form data under the 
    npm run build
    ```
 
-## Production Deployment (Render)
+## Production Deployment (Vercel)
 
-This repository includes a `render.yaml` blueprint for Render Node.js Web Services (`npm install && npm run build` / `npm start`, health check `/api/health`). Configure the following environment variables in Render (never commit real secrets):
+This repository deploys to Vercel via its serverless Express adapter (`api/index.ts` and `vercel.json`). Configure the following environment variables in Vercel Project Settings (never commit real secrets):
 
 - `NODE_ENV=production`
 - `CLIENT_URL=https://safecare-health.vercel.app`
@@ -192,7 +192,7 @@ SafeCare supports **Stripe Checkout (test mode only)** alongside SSLCommerz so p
 
    Copy the printed `whsec_...` signing secret into `STRIPE_WEBHOOK_SECRET` in `safecare-server/.env` and restart the server.
 3. **Test Card:** On the Stripe Checkout page, pay with test card `4242 4242 4242 4242`, any future expiry date (e.g. `12/30`), and any 3-digit CVC (e.g. `424`).
-4. **Production (Render):** Add `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` in Render Environment Variables and register `https://<your-render-service>/api/payments/stripe-webhook` for `checkout.session.completed` in the Stripe Test Dashboard.
+4. **Production (Vercel):** Add `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` in Vercel Environment Variables and register `https://safecare-server.vercel.app/api/payments/stripe-webhook` for `checkout.session.completed` in the Stripe Test Dashboard.
 
 ### Operator (Doctor) Slots, Appointments, Prescriptions & Analytics
 
