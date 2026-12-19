@@ -585,11 +585,29 @@ export const getAdminTransactions = async (
     const { page, pageSize, skip } = pagination;
 
     const statusParam = getQueryString(req.query.status).toLowerCase();
+    const gatewayParam = getQueryString(req.query.gateway).toLowerCase();
 
     const filter: Record<string, unknown> = {};
     if (statusParam === "paid") filter.status = "Paid";
     else if (statusParam === "unpaid") filter.status = "Unpaid";
     else if (statusParam === "failed") filter.status = "Failed";
+    else if (statusParam === "pending" || statusParam === "pending verification") {
+      filter.status = "Pending Verification";
+    } else if (statusParam === "rejected") {
+      filter.status = "Rejected";
+    }
+
+    if (
+      gatewayParam === "stripe" ||
+      gatewayParam === "bkash" ||
+      gatewayParam === "nagad" ||
+      gatewayParam === "sslcommerz"
+    ) {
+      filter.$or = [
+        { gateway: gatewayParam },
+        { method: new RegExp(`^${gatewayParam}$`, "i") },
+      ];
+    }
 
     const [transactions, totalItems] = await Promise.all([
       Transaction.find(filter)
@@ -612,13 +630,35 @@ export const getAdminTransactions = async (
               ? patientObj.name || "Unknown Patient"
               : "Unknown Patient";
 
+          const resolvedGateway =
+            tx.gateway ||
+            (() => {
+              const lower = (tx.method || "").trim().toLowerCase();
+              if (lower === "stripe") return "stripe";
+              if (lower === "bkash") return "bkash";
+              if (lower === "nagad") return "nagad";
+              return "sslcommerz";
+            })();
+
           return {
             id: String(tx._id),
             ...(tx.appointment ? { appointment: String(tx.appointment) } : {}),
             patientName,
             amount: tx.amount,
             method: tx.method,
+            gateway: resolvedGateway,
             transactionId: tx.transactionId,
+            ...(tx.mfsTransactionId
+              ? { mfsTransactionId: tx.mfsTransactionId }
+              : {}),
+            ...(tx.mfsSenderNumber
+              ? { mfsSenderNumber: tx.mfsSenderNumber }
+              : {}),
+            ...(tx.mfsStatus ? { mfsStatus: tx.mfsStatus } : {}),
+            ...(tx.mfsVerifiedAt ? { mfsVerifiedAt: tx.mfsVerifiedAt } : {}),
+            ...(tx.mfsRejectReason
+              ? { mfsRejectReason: tx.mfsRejectReason }
+              : {}),
             status: tx.status,
             date: tx.createdAt,
             createdAt: tx.createdAt,

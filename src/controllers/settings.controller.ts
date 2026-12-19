@@ -4,18 +4,44 @@ import { validateAllowedBody } from "../utils/field-guard";
 import { sendError } from "../utils/http-error";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const BD_MFS_NUMBER_REGEX = /^01[3-9]\d{8}$/;
 
 const formatSettings = (doc?: {
   officeAddress?: string;
   officePhone?: string;
   officeEmail?: string;
+  bkashNumber?: string;
+  nagadNumber?: string;
   updatedAt?: Date;
 } | null) => ({
   officeAddress: doc?.officeAddress || "",
   officePhone: doc?.officePhone || "",
   officeEmail: doc?.officeEmail || "",
+  bkashNumber: doc?.bkashNumber || "",
+  nagadNumber: doc?.nagadNumber || "",
   ...(doc?.updatedAt ? { updatedAt: doc.updatedAt } : {}),
 });
+
+export const getPublicSettings = async (
+  _req: Request,
+  res: Response
+): Promise<void> => {
+  try {
+    const doc = await SiteSettings.findOne({ key: "default" }).lean();
+    res.status(200).json({
+      status: "ok",
+      settings: {
+        ...(doc?.bkashNumber ? { bkashNumber: doc.bkashNumber } : {}),
+        ...(doc?.nagadNumber ? { nagadNumber: doc.nagadNumber } : {}),
+        ...(doc?.officeAddress ? { officeAddress: doc.officeAddress } : {}),
+        ...(doc?.officePhone ? { officePhone: doc.officePhone } : {}),
+        ...(doc?.officeEmail ? { officeEmail: doc.officeEmail } : {}),
+      },
+    });
+  } catch {
+    sendError(res, 500, "Failed to load payment settings.");
+  }
+};
 
 export const getAdminSettings = async (
   _req: Request,
@@ -40,6 +66,8 @@ export const updateAdminSettings = async (
     "officeAddress",
     "officePhone",
     "officeEmail",
+    "bkashNumber",
+    "nagadNumber",
   ]);
   if (!guard.ok) {
     sendError(res, 403, guard.message);
@@ -84,6 +112,48 @@ export const updateAdminSettings = async (
       setFields.officeEmail = trimmed;
     } else {
       unsetFields.officeEmail = 1;
+    }
+  }
+
+  if (body.bkashNumber !== undefined) {
+    if (typeof body.bkashNumber !== "string") {
+      sendError(res, 400, "bKash number must be a string.");
+      return;
+    }
+    const compact = body.bkashNumber.replace(/[\s-]/g, "").trim();
+    if (compact) {
+      if (!BD_MFS_NUMBER_REGEX.test(compact)) {
+        sendError(
+          res,
+          400,
+          "bKash number must be a valid 11-digit Bangladeshi mobile number (01XXXXXXXXX)."
+        );
+        return;
+      }
+      setFields.bkashNumber = compact;
+    } else {
+      unsetFields.bkashNumber = 1;
+    }
+  }
+
+  if (body.nagadNumber !== undefined) {
+    if (typeof body.nagadNumber !== "string") {
+      sendError(res, 400, "Nagad number must be a string.");
+      return;
+    }
+    const compact = body.nagadNumber.replace(/[\s-]/g, "").trim();
+    if (compact) {
+      if (!BD_MFS_NUMBER_REGEX.test(compact)) {
+        sendError(
+          res,
+          400,
+          "Nagad number must be a valid 11-digit Bangladeshi mobile number (01XXXXXXXXX)."
+        );
+        return;
+      }
+      setFields.nagadNumber = compact;
+    } else {
+      unsetFields.nagadNumber = 1;
     }
   }
 

@@ -7,6 +7,7 @@ import {
 import { Prescription, type IPrescription } from "../models/prescription.model";
 import { Review } from "../models/review.model";
 import { Slot } from "../models/slot.model";
+import { Transaction } from "../models/transaction.model";
 import { User } from "../models/user.model";
 import { releaseExpiredHolds } from "../services/hold-expiry.service";
 import { createNotification } from "../services/notification.service";
@@ -281,23 +282,72 @@ export const getMyAppointments = async (
     ]);
 
     const apptIds = appointments.map((a) => a._id);
-    const existingReviews =
+    const [existingReviews, mfsTransactions] =
       apptIds.length > 0
-        ? await Review.find({
-            patient: req.user._id,
-            appointment: { $in: apptIds },
-          }).select("appointment")
-        : [];
+        ? await Promise.all([
+            Review.find({
+              patient: req.user._id,
+              appointment: { $in: apptIds },
+            }).select("appointment"),
+            Transaction.find({
+              patient: req.user._id,
+              appointment: { $in: apptIds },
+              gateway: { $in: ["bkash", "nagad"] },
+            })
+              .sort({ createdAt: -1 })
+              .select(
+                "appointment gateway mfsTransactionId mfsSenderNumber mfsStatus mfsRejectReason createdAt"
+              )
+              .lean(),
+          ])
+        : [[], []];
     const reviewedSet = new Set(existingReviews.map((r) => String(r.appointment)));
+    const latestMfsMap = new Map<
+      string,
+      {
+        id: string;
+        gateway: "bkash" | "nagad";
+        mfsTransactionId?: string;
+        mfsSenderNumber?: string;
+        mfsStatus?: "pending" | "verified" | "rejected";
+        mfsRejectReason?: string;
+        createdAt: Date;
+      }
+    >();
+    for (const tx of mfsTransactions) {
+      const key = tx.appointment ? String(tx.appointment) : "";
+      if (key && !latestMfsMap.has(key) && (tx.gateway === "bkash" || tx.gateway === "nagad")) {
+        latestMfsMap.set(key, {
+          id: String(tx._id),
+          gateway: tx.gateway,
+          ...(tx.mfsTransactionId
+            ? { mfsTransactionId: tx.mfsTransactionId }
+            : {}),
+          ...(tx.mfsSenderNumber
+            ? { mfsSenderNumber: tx.mfsSenderNumber }
+            : {}),
+          ...(tx.mfsStatus ? { mfsStatus: tx.mfsStatus } : {}),
+          ...(tx.mfsRejectReason
+            ? { mfsRejectReason: tx.mfsRejectReason }
+            : {}),
+          createdAt: tx.createdAt,
+        });
+      }
+    }
 
     res.status(200).json(
       buildPaginatedResponse(
-        appointments.map((item) => ({
-          ...formatAppointment(
-            item as unknown as Parameters<typeof formatAppointment>[0]
-          ),
-          hasReviewed: reviewedSet.has(String(item._id)),
-        })),
+        appointments.map((item) => {
+          const idKey = String(item._id);
+          const latestMfs = latestMfsMap.get(idKey);
+          return {
+            ...formatAppointment(
+              item as unknown as Parameters<typeof formatAppointment>[0]
+            ),
+            hasReviewed: reviewedSet.has(idKey),
+            ...(latestMfs ? { latestMfsPayment: latestMfs } : {}),
+          };
+        }),
         page,
         pageSize,
         totalItems

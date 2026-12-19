@@ -4,6 +4,7 @@ import {
   PENDING_HOLD_DURATION_MS,
 } from "../models/appointment.model";
 import { Slot } from "../models/slot.model";
+import { Transaction } from "../models/transaction.model";
 
 export interface ReleaseExpiredHoldsFilter {
   doctorId?: mongoose.Types.ObjectId | string;
@@ -63,7 +64,31 @@ export const releaseExpiredHolds = async (
     return { releasedAppointments: 0, releasedSlots: 0 };
   }
 
-  const appointmentIds = expiredAppointments.map((a) => a._id);
+  const rawAppointmentIds = expiredAppointments.map((a) => a._id);
+
+  // Do not cancel pending appointments that already have a pending bKash/Nagad TrxID awaiting verification
+  const pendingMfsRows = await Transaction.find({
+    appointment: { $in: rawAppointmentIds },
+    mfsStatus: "pending",
+  })
+    .select("appointment")
+    .lean();
+
+  const protectedIds = new Set(
+    pendingMfsRows
+      .map((row) => (row.appointment ? String(row.appointment) : ""))
+      .filter(Boolean)
+  );
+
+  const releasableAppointments = expiredAppointments.filter(
+    (a) => !protectedIds.has(String(a._id))
+  );
+
+  if (releasableAppointments.length === 0) {
+    return { releasedAppointments: 0, releasedSlots: 0 };
+  }
+
+  const appointmentIds = releasableAppointments.map((a) => a._id);
 
   // Guard status + paymentStatus again on write so a concurrent payment
   // completing in the same millisecond is never cancelled.
@@ -80,7 +105,7 @@ export const releaseExpiredHolds = async (
 
   const candidateSlotIds = Array.from(
     new Set(
-      expiredAppointments
+      releasableAppointments
         .map((a) => (a.slot ? String(a.slot) : ""))
         .filter(Boolean)
     )

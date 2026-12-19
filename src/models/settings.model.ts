@@ -5,6 +5,8 @@ export interface ISiteSettings extends Document {
   officeAddress?: string;
   officePhone?: string;
   officeEmail?: string;
+  bkashNumber?: string;
+  nagadNumber?: string;
   updatedAt: Date;
 }
 
@@ -27,6 +29,16 @@ const siteSettingsSchema = new Schema<ISiteSettings>(
       default: undefined,
     },
     officeEmail: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
+    bkashNumber: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
+    nagadNumber: {
       type: String,
       trim: true,
       default: undefined,

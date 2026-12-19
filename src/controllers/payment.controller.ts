@@ -2,9 +2,18 @@ import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import type Stripe from "stripe";
 import { env } from "../config/env";
-import { Appointment, type IAppointment } from "../models/appointment.model";
+import {
+  Appointment,
+  PENDING_HOLD_DURATION_MS,
+  type IAppointment,
+} from "../models/appointment.model";
+import { SiteSettings } from "../models/settings.model";
 import { Slot } from "../models/slot.model";
-import { Transaction } from "../models/transaction.model";
+import {
+  Transaction,
+  type ITransaction,
+  type TransactionGateway,
+} from "../models/transaction.model";
 import { User } from "../models/user.model";
 import {
   createNotification,
@@ -61,6 +70,37 @@ const isDuplicateKeyError = (error: unknown): boolean => {
   );
 };
 
+const BD_MFS_SENDER_REGEX = /^01[3-9]\d{8}$/;
+
+const resolveTransactionGateway = (
+  tx: Pick<ITransaction, "gateway" | "method">
+): TransactionGateway => {
+  if (tx.gateway) return tx.gateway;
+  const lower = (tx.method || "").trim().toLowerCase();
+  if (lower === "stripe") return "stripe";
+  if (lower === "bkash") return "bkash";
+  if (lower === "nagad") return "nagad";
+  return "sslcommerz";
+};
+
+const formatTransactionForClient = (tx: ITransaction) => ({
+  id: String(tx._id),
+  ...(tx.appointment ? { appointment: String(tx.appointment) } : {}),
+  amount: tx.amount,
+  method: tx.method,
+  gateway: resolveTransactionGateway(tx),
+  transactionId: tx.transactionId,
+  ...(tx.cardLast4 ? { cardLast4: tx.cardLast4 } : {}),
+  ...(tx.mfsTransactionId ? { mfsTransactionId: tx.mfsTransactionId } : {}),
+  ...(tx.mfsSenderNumber ? { mfsSenderNumber: tx.mfsSenderNumber } : {}),
+  ...(tx.mfsStatus ? { mfsStatus: tx.mfsStatus } : {}),
+  ...(tx.mfsVerifiedAt ? { mfsVerifiedAt: tx.mfsVerifiedAt } : {}),
+  ...(tx.mfsRejectReason ? { mfsRejectReason: tx.mfsRejectReason } : {}),
+  status: tx.status,
+  date: tx.createdAt,
+  createdAt: tx.createdAt,
+});
+
 const upsertPaidTransaction = async (
   appointment: IAppointment,
   tranId: string,
@@ -69,6 +109,15 @@ const upsertPaidTransaction = async (
   cardLast4?: string
 ): Promise<void> => {
   const effectiveTranId = appointment.transactionId || tranId;
+  const normalizedMethod = method.trim().toLowerCase();
+  const gateway: TransactionGateway =
+    normalizedMethod === "stripe"
+      ? "stripe"
+      : normalizedMethod === "bkash"
+        ? "bkash"
+        : normalizedMethod === "nagad"
+          ? "nagad"
+          : "sslcommerz";
   try {
     const existing = await Transaction.findOneAndUpdate(
       { transactionId: effectiveTranId },
@@ -79,6 +128,7 @@ const upsertPaidTransaction = async (
           appointment: appointment._id,
           amount: amount > 0 ? amount : appointment.consultationFee,
           method,
+          gateway,
           transactionId: effectiveTranId,
           ...(cardLast4 ? { cardLast4 } : {}),
           status: "Paid",
@@ -184,17 +234,7 @@ export const getMyPayments = async (
 
     res.status(200).json({
       status: "ok",
-      transactions: transactions.map((tx) => ({
-        id: String(tx._id),
-        ...(tx.appointment ? { appointment: String(tx.appointment) } : {}),
-        amount: tx.amount,
-        method: tx.method,
-        transactionId: tx.transactionId,
-        ...(tx.cardLast4 ? { cardLast4: tx.cardLast4 } : {}),
-        status: tx.status,
-        date: tx.createdAt,
-        createdAt: tx.createdAt,
-      })),
+      transactions: transactions.map(formatTransactionForClient),
     });
   } catch {
     sendError(res, 500, "Failed to load payment history.");
@@ -671,5 +711,358 @@ export const handleStripeWebhook = async (
       return;
     }
     sendError(res, 500, "Failed to process Stripe webhook.");
+  }
+};
+
+export const initiateMfsPayment = async (
+  req: AuthenticatedRequest,
+  res: Response
+): Promise<void> => {
+  if (!req.user) {
+    sendError(res, 401, "Authentication required.");
+    return;
+  }
+
+  const guard = validateAllowedBody(
+    req.body,
+    ["appointmentId", "gateway", "trxId", "senderNumber"],
+    ["amount", "consultationFee", "patient", "doctor"]
+  );
+  if (!guard.ok) {
+    sendError(res, 403, guard.message);
+    return;
+  }
+
+  const body = guard.data;
+  const appointmentId =
+    typeof body.appointmentId === "string" ? body.appointmentId.trim() : "";
+  const gateway =
+    typeof body.gateway === "string" ? body.gateway.trim().toLowerCase() : "";
+  const trxId = typeof body.trxId === "string" ? body.trxId.trim() : "";
+  const rawSender =
+    typeof body.senderNumber === "string" ? body.senderNumber : "";
+  const senderNumber = rawSender.replace(/[\s-]/g, "").trim();
+
+  if (!appointmentId || !mongoose.Types.ObjectId.isValid(appointmentId)) {
+    sendError(res, 400, "Please provide a valid appointmentId.", "VALIDATION_ERROR");
+    return;
+  }
+
+  if (gateway !== "bkash" && gateway !== "nagad") {
+    sendError(
+      res,
+      400,
+      "Gateway must be either 'bkash' or 'nagad'.",
+      "VALIDATION_ERROR"
+    );
+    return;
+  }
+
+  if (!trxId || trxId.length < 4) {
+    sendError(
+      res,
+      400,
+      "Please enter a valid Transaction ID (TrxID).",
+      "VALIDATION_ERROR"
+    );
+    return;
+  }
+
+  if (!BD_MFS_SENDER_REGEX.test(senderNumber)) {
+    sendError(
+      res,
+      400,
+      "Sender number must be a valid 11-digit Bangladeshi mobile number (01XXXXXXXXX).",
+      "VALIDATION_ERROR"
+    );
+    return;
+  }
+
+  try {
+    const settings = await SiteSettings.findOne({ key: "default" }).lean();
+    const configuredNumber =
+      gateway === "bkash" ? settings?.bkashNumber : settings?.nagadNumber;
+
+    if (!configuredNumber) {
+      sendError(
+        res,
+        400,
+        `${gateway === "bkash" ? "bKash" : "Nagad"} payment is not currently enabled.`,
+        "VALIDATION_ERROR"
+      );
+      return;
+    }
+
+    const appointment = await Appointment.findById(appointmentId);
+    if (!appointment || String(appointment.patient) !== String(req.user._id)) {
+      sendError(res, 404, "Appointment not found.");
+      return;
+    }
+
+    if (appointment.paymentStatus === "Paid") {
+      sendError(
+        res,
+        409,
+        "This appointment has already been paid.",
+        "BOOKING_NOT_PAYABLE"
+      );
+      return;
+    }
+
+    if (
+      appointment.status === "Cancelled" ||
+      appointment.status === "Completed"
+    ) {
+      sendError(
+        res,
+        409,
+        `Cannot submit payment for a ${appointment.status.toLowerCase()} appointment.`,
+        "BOOKING_NOT_PAYABLE"
+      );
+      return;
+    }
+
+    const existingPending = await Transaction.findOne({
+      appointment: appointment._id,
+      mfsStatus: "pending",
+    }).lean();
+
+    if (existingPending) {
+      sendError(
+        res,
+        409,
+        "A payment verification request is already pending for this appointment.",
+        "CONFLICT"
+      );
+      return;
+    }
+
+    const methodLabel = gateway === "bkash" ? "bKash" : "Nagad";
+    const internalTranId = `MFS-${gateway.toUpperCase()}-${String(appointment._id).slice(-6).toUpperCase()}-${Date.now()}`;
+
+    const tx = await Transaction.create({
+      patient: appointment.patient,
+      doctor: appointment.doctor,
+      appointment: appointment._id,
+      amount: appointment.consultationFee,
+      method: methodLabel,
+      gateway,
+      transactionId: internalTranId,
+      mfsTransactionId: trxId,
+      mfsSenderNumber: senderNumber,
+      mfsStatus: "pending",
+      status: "Pending Verification",
+    });
+
+    await Promise.all([
+      notifyAdmins({
+        type: "payment_received",
+        title: `${methodLabel} Payment Pending Verification`,
+        message: `${req.user.name} submitted ${methodLabel} TrxID ${trxId} (BDT ${appointment.consultationFee.toLocaleString()}) from ${senderNumber}.`,
+        link: "/dashboard/admin/transactions",
+      }),
+      createNotification({
+        recipient: appointment.doctor,
+        type: "payment_received",
+        title: `${methodLabel} Payment Submitted`,
+        message: `${req.user.name} submitted ${methodLabel} TrxID ${trxId} for BDT ${appointment.consultationFee.toLocaleString()} (awaiting verification).`,
+        link: "/dashboard/operator/patients",
+      }),
+    ]);
+
+    res.status(201).json({
+      status: "ok",
+      transaction: formatTransactionForClient(tx),
+    });
+  } catch {
+    sendError(res, 500, "Failed to submit mobile banking payment.");
+  }
+};
+
+export const verifyMfsPayment = async (
+  req: AuthenticatedRequest,
+  res: Response
+): Promise<void> => {
+  if (!req.user) {
+    sendError(res, 401, "Authentication required.");
+    return;
+  }
+
+  const rawId =
+    typeof req.params.transactionId === "string"
+      ? req.params.transactionId.trim()
+      : "";
+  if (!rawId) {
+    sendError(res, 404, "Transaction not found.");
+    return;
+  }
+
+  const guard = validateAllowedBody(req.body, ["action", "reason"]);
+  if (!guard.ok) {
+    sendError(res, 403, guard.message);
+    return;
+  }
+
+  const body = guard.data;
+  const action =
+    typeof body.action === "string" ? body.action.trim().toLowerCase() : "";
+  const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+
+  if (action !== "approve" && action !== "reject") {
+    sendError(
+      res,
+      400,
+      "Action must be either 'approve' or 'reject'.",
+      "VALIDATION_ERROR"
+    );
+    return;
+  }
+
+  if (action === "reject" && !reason) {
+    sendError(
+      res,
+      400,
+      "Please provide a reason when rejecting a payment.",
+      "VALIDATION_ERROR"
+    );
+    return;
+  }
+
+  try {
+    const queryConditions: Array<Record<string, unknown>> = [
+      { transactionId: rawId },
+      { mfsTransactionId: rawId },
+    ];
+    if (mongoose.Types.ObjectId.isValid(rawId)) {
+      queryConditions.unshift({ _id: rawId });
+    }
+
+    const tx = await Transaction.findOne({ $or: queryConditions });
+    if (!tx) {
+      sendError(res, 404, "Transaction not found.");
+      return;
+    }
+
+    const resolvedGateway = resolveTransactionGateway(tx);
+    if (resolvedGateway !== "bkash" && resolvedGateway !== "nagad") {
+      sendError(
+        res,
+        400,
+        "Only bKash and Nagad manual transactions can be verified here."
+      );
+      return;
+    }
+
+    if (
+      req.user.role === "operator" &&
+      String(tx.doctor) !== String(req.user._id)
+    ) {
+      sendError(res, 403, "You can only verify payments for your own appointments.");
+      return;
+    }
+
+    if (tx.mfsStatus !== "pending") {
+      sendError(
+        res,
+        409,
+        `This transaction has already been ${tx.mfsStatus || "processed"}.`
+      );
+      return;
+    }
+
+    const appointment = tx.appointment
+      ? await Appointment.findById(tx.appointment)
+      : null;
+
+    if (!appointment) {
+      sendError(res, 404, "Associated appointment not found.");
+      return;
+    }
+
+    const now = new Date();
+    const methodLabel = resolvedGateway === "bkash" ? "bKash" : "Nagad";
+    const dateLabel = appointment.date.toISOString().slice(0, 10);
+
+    if (action === "approve") {
+      tx.status = "Paid";
+      tx.mfsStatus = "verified";
+      tx.mfsVerifiedBy = req.user._id as mongoose.Types.ObjectId;
+      tx.mfsVerifiedAt = now;
+      tx.mfsRejectReason = undefined;
+      await tx.save();
+
+      appointment.paymentStatus = "Paid";
+      if (appointment.status === "Pending") {
+        appointment.status = "Confirmed";
+      }
+      appointment.transactionId = tx.mfsTransactionId || tx.transactionId;
+      await appointment.save();
+
+      if (appointment.slot) {
+        await Slot.updateOne(
+          { _id: appointment.slot },
+          { $set: { isBooked: true } }
+        );
+      }
+
+      const notifications: Array<Promise<void>> = [
+        createNotification({
+          recipient: appointment.patient,
+          type: "payment_received",
+          title: `${methodLabel} Payment Verified`,
+          message: `Your ${methodLabel} payment (TrxID: ${tx.mfsTransactionId}) has been verified and your appointment on ${dateLabel} is now confirmed.`,
+          link: "/dashboard/patient/appointments",
+        }),
+      ];
+
+      if (String(req.user._id) !== String(appointment.doctor)) {
+        notifications.push(
+          createNotification({
+            recipient: appointment.doctor,
+            type: "payment_received",
+            title: `${methodLabel} Payment Confirmed`,
+            message: `${methodLabel} payment (BDT ${tx.amount.toLocaleString()}) for ${dateLabel} at ${appointment.slotTime} has been verified.`,
+            link: "/dashboard/operator/patients",
+          })
+        );
+      }
+
+      await Promise.all(notifications);
+    } else {
+      tx.status = "Rejected";
+      tx.mfsStatus = "rejected";
+      tx.mfsVerifiedBy = req.user._id as mongoose.Types.ObjectId;
+      tx.mfsVerifiedAt = now;
+      tx.mfsRejectReason = reason;
+      await tx.save();
+
+      // Keep appointment Unpaid and extend hold window so patient can submit a corrected TrxID
+      if (appointment.status === "Pending" && appointment.paymentStatus !== "Paid") {
+        appointment.holdExpiresAt = new Date(
+          now.getTime() + PENDING_HOLD_DURATION_MS
+        );
+        await appointment.save();
+      }
+
+      await createNotification({
+        recipient: appointment.patient,
+        type: "appointment_updated",
+        title: `${methodLabel} Payment Rejected`,
+        message: `Your ${methodLabel} payment (TrxID: ${tx.mfsTransactionId}) was not verified: ${reason}. Please submit a valid TrxID.`,
+        link: "/dashboard/patient/appointments",
+      });
+    }
+
+    res.status(200).json({
+      status: "ok",
+      transaction: formatTransactionForClient(tx),
+      appointment: {
+        id: String(appointment._id),
+        status: appointment.status,
+        paymentStatus: appointment.paymentStatus,
+      },
+    });
+  } catch {
+    sendError(res, 500, "Failed to verify mobile banking payment.");
   }
 };

@@ -6,7 +6,9 @@ import {
   handlePaymentFail,
   handlePaymentIpn,
   handlePaymentSuccess,
+  initiateMfsPayment,
   initiatePayment,
+  verifyMfsPayment,
 } from "../controllers/payment.controller";
 import { authenticate, requireRole } from "../middleware/auth.middleware";
 
@@ -31,6 +33,20 @@ paymentRouter.post(
   authenticate,
   requireRole("patient"),
   initiatePayment
+);
+
+paymentRouter.post(
+  "/mfs/initiate",
+  authenticate,
+  requireRole("patient"),
+  initiateMfsPayment
+);
+
+paymentRouter.post(
+  "/mfs/:transactionId/verify",
+  authenticate,
+  requireRole("admin", "operator"),
+  verifyMfsPayment
 );
 
 // SSLCommerz gateway callbacks and IPN (no JWT auth; validated server-to-server via SSLCommerz Validation API)
