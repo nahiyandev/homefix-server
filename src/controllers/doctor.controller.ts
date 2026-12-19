@@ -39,7 +39,15 @@ interface AggregatedDoctorRow {
   reviewCount: number;
 }
 
-const formatAggregatedDoctor = (doc: AggregatedDoctorRow) => ({
+interface TodaySlotSummary {
+  count: number;
+  nextTime?: string;
+}
+
+const formatAggregatedDoctor = (
+  doc: AggregatedDoctorRow,
+  todaySlot?: TodaySlotSummary
+) => ({
   id: String(doc._id),
   name: doc.name,
   ...(doc.profileImage ? { profileImage: doc.profileImage } : {}),
@@ -60,8 +68,53 @@ const formatAggregatedDoctor = (doc: AggregatedDoctorRow) => ({
       ? Math.round(doc.averageRating * 10) / 10
       : null,
   reviewCount: typeof doc.reviewCount === "number" ? doc.reviewCount : 0,
+  availableToday: Boolean(todaySlot && todaySlot.count > 0),
+  availableSlotsToday: todaySlot?.count ?? 0,
+  ...(todaySlot?.nextTime ? { nextSlotTimeToday: todaySlot.nextTime } : {}),
   createdAt: doc.createdAt,
 });
+
+const getTodayAvailableSlotsMap = async (
+  doctorIds?: mongoose.Types.ObjectId[]
+): Promise<Map<string, TodaySlotSummary>> => {
+  const todayStart = getTodayUtcMidnight();
+  const { end: todayEnd } = getUtcDayRange(todayStart);
+
+  const match: Record<string, unknown> = {
+    date: { $gte: todayStart, $lt: todayEnd },
+    isBooked: false,
+  };
+  if (doctorIds && doctorIds.length > 0) {
+    match.doctor = { $in: doctorIds };
+  }
+
+  const rows = await Slot.aggregate<{
+    _id: mongoose.Types.ObjectId;
+    count: number;
+    times: string[];
+  }>([
+    { $match: match },
+    {
+      $group: {
+        _id: "$doctor",
+        count: { $sum: 1 },
+        times: { $push: "$startTime" },
+      },
+    },
+  ]);
+
+  const map = new Map<string, TodaySlotSummary>();
+  for (const row of rows) {
+    const sortedTimes = [...row.times].sort(
+      (a, b) => (parseTimeToMinutes(a) ?? 0) - (parseTimeToMinutes(b) ?? 0)
+    );
+    map.set(String(row._id), {
+      count: row.count,
+      nextTime: sortedTimes[0],
+    });
+  }
+  return map;
+};
 
 const buildRatingLookupStages = () => [
   {
@@ -198,6 +251,8 @@ export const getDoctors = async (
         break;
     }
 
+    await releaseExpiredHolds();
+
     const [docs, totalItems] = await Promise.all([
       User.aggregate<AggregatedDoctorRow>([
         { $match: filter },
@@ -209,11 +264,18 @@ export const getDoctors = async (
       User.countDocuments(filter),
     ]);
 
+    const todayMap =
+      docs.length > 0
+        ? await getTodayAvailableSlotsMap(docs.map((d) => d._id))
+        : new Map<string, TodaySlotSummary>();
+
     res
       .status(200)
       .json(
         buildPaginatedResponse(
-          docs.map(formatAggregatedDoctor),
+          docs.map((doc) =>
+            formatAggregatedDoctor(doc, todayMap.get(String(doc._id)))
+          ),
           page,
           pageSize,
           totalItems
@@ -229,22 +291,66 @@ export const getFeaturedDoctors = async (
   res: Response
 ): Promise<void> => {
   try {
+    await releaseExpiredHolds();
+
     const verifiedFilter = {
       role: "operator" as const,
       isVerified: true,
       isSuspended: { $ne: true },
     };
 
-    const docs = await User.aggregate<AggregatedDoctorRow>([
-      { $match: verifiedFilter },
-      ...buildRatingLookupStages(),
-      { $sort: { _sortRating: -1, reviewCount: -1, createdAt: -1, name: 1 } },
-      { $limit: 6 },
+    const [docs, todayMap] = await Promise.all([
+      User.aggregate<AggregatedDoctorRow>([
+        { $match: verifiedFilter },
+        ...buildRatingLookupStages(),
+        { $sort: { _sortRating: -1, reviewCount: -1, createdAt: -1, name: 1 } },
+        { $limit: 6 },
+      ]),
+      getTodayAvailableSlotsMap(),
     ]);
+
+    const availableDoctorObjectIds = Array.from(todayMap.keys())
+      .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      .map((id) => new mongoose.Types.ObjectId(id));
+
+    let availableDoctorsNow = 0;
+    let liveDoctor: ReturnType<typeof formatAggregatedDoctor> | null = null;
+
+    if (availableDoctorObjectIds.length > 0) {
+      const [availableCount, liveDocs] = await Promise.all([
+        User.countDocuments({
+          ...verifiedFilter,
+          _id: { $in: availableDoctorObjectIds },
+        }),
+        User.aggregate<AggregatedDoctorRow>([
+          {
+            $match: {
+              ...verifiedFilter,
+              _id: { $in: availableDoctorObjectIds },
+            },
+          },
+          ...buildRatingLookupStages(),
+          { $sort: { _sortRating: -1, reviewCount: -1, createdAt: -1, name: 1 } },
+          { $limit: 1 },
+        ]),
+      ]);
+
+      availableDoctorsNow = availableCount;
+      if (liveDocs[0]) {
+        liveDoctor = formatAggregatedDoctor(
+          liveDocs[0],
+          todayMap.get(String(liveDocs[0]._id))
+        );
+      }
+    }
 
     res.status(200).json({
       status: "ok",
-      doctors: docs.map(formatAggregatedDoctor),
+      doctors: docs.map((doc) =>
+        formatAggregatedDoctor(doc, todayMap.get(String(doc._id)))
+      ),
+      availableDoctorsNow,
+      liveDoctor,
     });
   } catch {
     sendError(res, 500, "Failed to load featured specialists.");
