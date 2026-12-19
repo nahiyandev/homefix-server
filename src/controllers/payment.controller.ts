@@ -192,7 +192,7 @@ export const initiatePayment = async (
 
   const rawGateway =
     body.gateway === undefined
-      ? "sslcommerz"
+      ? "stripe"
       : typeof body.gateway === "string"
         ? body.gateway.trim().toLowerCase()
         : "";
