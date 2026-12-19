@@ -12,6 +12,7 @@ import { getPublicDepartments } from "./controllers/department.controller";
 import { handleStripeWebhook } from "./controllers/payment.controller";
 import doctorRouter from "./routes/doctor.routes";
 import healthRouter from "./routes/health.routes";
+import notificationRouter from "./routes/notification.routes";
 import operatorRouter from "./routes/operator.routes";
 import paymentRouter from "./routes/payment.routes";
 import reviewRouter from "./routes/review.routes";
@@ -65,6 +66,7 @@ app.use("/api/admin", adminRouter);
 app.use("/api/contact", contactRouter);
 app.use("/api/ai", aiRouter);
 app.use("/api/wishlist", wishlistRouter);
+app.use("/api/notifications", notificationRouter);
 
 // JSON 404 handler for any unmatched route
 app.use((_req: Request, res: Response) => {

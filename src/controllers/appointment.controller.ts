@@ -9,6 +9,7 @@ import { Review } from "../models/review.model";
 import { Slot } from "../models/slot.model";
 import { User } from "../models/user.model";
 import { releaseExpiredHolds } from "../services/hold-expiry.service";
+import { createNotification } from "../services/notification.service";
 import type { AuthenticatedRequest } from "../types/auth-request";
 import { validateAllowedBody } from "../utils/field-guard";
 import { buildPaginatedResponse, parsePagination } from "../utils/pagination";
@@ -433,9 +434,25 @@ export const updateAppointmentStatus = async (
       return;
     }
 
+    const patientRecipientId = appointment.patient;
     appointment.status = nextStatus;
     await appointment.save();
     await appointment.populate("patient", PATIENT_PUBLIC_SELECT);
+
+    const dateLabel = appointment.date.toISOString().slice(0, 10);
+    await createNotification({
+      recipient: patientRecipientId,
+      type: "appointment_updated",
+      title:
+        nextStatus === "Confirmed"
+          ? "Appointment Confirmed"
+          : "Appointment Completed",
+      message:
+        nextStatus === "Confirmed"
+          ? `Dr. ${req.user.name} confirmed your appointment on ${dateLabel} at ${appointment.slotTime}.`
+          : `Dr. ${req.user.name} marked your consultation on ${dateLabel} as completed.`,
+      link: "/dashboard/patient/appointments",
+    });
 
     const existingRx = await Prescription.findOne({
       appointment: appointment._id,
@@ -717,6 +734,15 @@ export const createAppointment = async (
       });
 
       await appointment.populate("doctor", DOCTOR_PUBLIC_SELECT);
+
+      const dateLabel = reservedSlot.date.toISOString().slice(0, 10);
+      await createNotification({
+        recipient: doctor._id as mongoose.Types.ObjectId,
+        type: "booking_created",
+        title: "New Appointment Booked",
+        message: `${req.user.name} booked a consultation on ${dateLabel} at ${reservedSlot.startTime}.`,
+        link: "/dashboard/operator/patients",
+      });
 
       res.status(201).json({
         status: "ok",

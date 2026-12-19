@@ -1,7 +1,15 @@
 import type { Response } from "express";
 import mongoose from "mongoose";
 import { Appointment } from "../models/appointment.model";
+import { Review } from "../models/review.model";
+import { Transaction } from "../models/transaction.model";
 import type { AuthenticatedRequest } from "../types/auth-request";
+import {
+  buildLastNDaysSeries,
+  getLastNDaysStartUtc,
+  type DateAmountRow,
+  type DateCountRow,
+} from "../utils/analytics-series";
 import { getSingleDoctorRatingStats } from "../utils/ratings";
 import { sendError } from "../utils/http-error";
 
@@ -43,8 +51,19 @@ export const getOperatorAnalytics = async (
     const monthStart = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0)
     );
+    const weekStart = getLastNDaysStartUtc(7, now);
+    const thirtyDaysStart = getLastNDaysStartUtc(30, now);
 
-    const [summaryRows, dailyRows, monthlyRows, ratingStats] = await Promise.all([
+    const [
+      summaryRows,
+      dailyRows,
+      monthlyRows,
+      ratingStats,
+      txSummaryRows,
+      dailyAppt30dRows,
+      dailyRevenue30dRows,
+      recentReviewDocs,
+    ] = await Promise.all([
       Appointment.aggregate<OperatorSummaryAgg>([
         { $match: { doctor: doctorId } },
         {
@@ -148,7 +167,106 @@ export const getOperatorAnalytics = async (
         { $sort: { _id: -1 } },
       ]),
       getSingleDoctorRatingStats(doctorId),
+      Transaction.aggregate<{
+        weeklyRevenue: number;
+        monthlyPaidRevenue: number;
+        totalPaidRevenue: number;
+      }>([
+        { $match: { doctor: doctorId, status: "Paid" } },
+        {
+          $group: {
+            _id: null,
+            weeklyRevenue: {
+              $sum: {
+                $cond: [{ $gte: ["$createdAt", weekStart] }, "$amount", 0],
+              },
+            },
+            monthlyPaidRevenue: {
+              $sum: {
+                $cond: [{ $gte: ["$createdAt", monthStart] }, "$amount", 0],
+              },
+            },
+            totalPaidRevenue: { $sum: "$amount" },
+          },
+        },
+        {
+          $project: {
+            _id: 0,
+            weeklyRevenue: 1,
+            monthlyPaidRevenue: 1,
+            totalPaidRevenue: 1,
+          },
+        },
+      ]),
+      Appointment.aggregate<DateCountRow>([
+        {
+          $match: {
+            doctor: doctorId,
+            createdAt: { $gte: thirtyDaysStart },
+          },
+        },
+        {
+          $group: {
+            _id: {
+              $dateToString: { format: "%Y-%m-%d", date: "$createdAt" },
+            },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+      Transaction.aggregate<DateAmountRow>([
+        {
+          $match: {
+            doctor: doctorId,
+            status: "Paid",
+            createdAt: { $gte: thirtyDaysStart },
+          },
+        },
+        {
+          $group: {
+            _id: {
+              $dateToString: { format: "%Y-%m-%d", date: "$createdAt" },
+            },
+            amount: { $sum: "$amount" },
+          },
+        },
+      ]),
+      Review.find({ doctor: doctorId })
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .populate("patient", "name"),
     ]);
+
+    const txSummary = txSummaryRows[0] ?? {
+      weeklyRevenue: 0,
+      monthlyPaidRevenue: 0,
+      totalPaidRevenue: 0,
+    };
+
+    const dailySeries30d = buildLastNDaysSeries(
+      30,
+      dailyAppt30dRows,
+      dailyRevenue30dRows,
+      now
+    );
+
+    const recentReviews = recentReviewDocs.map((rev) => {
+      const patientObj = rev.patient as unknown as
+        | { _id: mongoose.Types.ObjectId; name?: string }
+        | mongoose.Types.ObjectId
+        | null;
+      const patientName =
+        patientObj && typeof patientObj === "object" && "name" in patientObj
+          ? patientObj.name || "Patient"
+          : "Patient";
+      return {
+        id: String(rev._id),
+        patientName,
+        rating: rev.rating,
+        feedback: rev.feedback,
+        createdAt: rev.createdAt,
+      };
+    });
 
     const summary = summaryRows[0] ?? {
       totalAppointments: 0,
@@ -177,10 +295,15 @@ export const getOperatorAnalytics = async (
         },
         totalRevenue: summary.totalRevenue,
         monthlyRevenue: summary.monthlyRevenue,
+        weeklyRevenue: txSummary.weeklyRevenue,
+        monthlyPaidRevenue: txSummary.monthlyPaidRevenue,
+        totalPaidRevenue: txSummary.totalPaidRevenue,
         averageRating: ratingStats.averageRating,
         reviewCount: ratingStats.reviewCount,
         totalReviews: ratingStats.reviewCount,
         totalPatients: summary.totalPatients,
+        dailySeries30d,
+        recentReviews,
         dailyBreakdown: dailyRows.map((row) => ({
           date: row._id,
           revenue: row.revenue,

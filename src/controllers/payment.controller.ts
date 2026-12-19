@@ -7,6 +7,10 @@ import { Slot } from "../models/slot.model";
 import { Transaction } from "../models/transaction.model";
 import { User } from "../models/user.model";
 import {
+  createNotification,
+  notifyAdmins,
+} from "../services/notification.service";
+import {
   initiateSslCommerzSession,
   validateSslCommerzPayment,
 } from "../services/sslcommerz.service";
@@ -137,6 +141,31 @@ export const finalizeSuccessfulPayment = async (
   }
 
   await upsertPaidTransaction(appointment, tranId, amount, method, cardLast4);
+
+  const effectiveAmount = amount > 0 ? amount : appointment.consultationFee;
+  const dateLabel = appointment.date.toISOString().slice(0, 10);
+  const [patientDoc, doctorDoc] = await Promise.all([
+    User.findById(appointment.patient).select("name").lean(),
+    User.findById(appointment.doctor).select("name").lean(),
+  ]);
+  const patientName = patientDoc?.name || "A patient";
+  const doctorName = doctorDoc?.name || "Specialist";
+
+  await Promise.all([
+    createNotification({
+      recipient: appointment.doctor,
+      type: "payment_received",
+      title: "Consultation Payment Received",
+      message: `${patientName} paid BDT ${effectiveAmount.toLocaleString()} for ${dateLabel} at ${appointment.slotTime}.`,
+      link: "/dashboard/operator/earnings",
+    }),
+    notifyAdmins({
+      type: "payment_received",
+      title: "New Platform Payment",
+      message: `${patientName} paid BDT ${effectiveAmount.toLocaleString()} for ${doctorName} (${method}).`,
+      link: "/dashboard/admin/transactions",
+    }),
+  ]);
 };
 
 export const getMyPayments = async (

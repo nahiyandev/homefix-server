@@ -3,7 +3,14 @@ import mongoose from "mongoose";
 import { Appointment } from "../models/appointment.model";
 import { Transaction } from "../models/transaction.model";
 import { USER_ROLES, User, type UserRole } from "../models/user.model";
+import { createNotification } from "../services/notification.service";
 import type { AuthenticatedRequest } from "../types/auth-request";
+import {
+  buildLastNDaysSeries,
+  getLastNDaysStartUtc,
+  type DateAmountRow,
+  type DateCountRow,
+} from "../utils/analytics-series";
 import { validateAllowedBody } from "../utils/field-guard";
 import { buildPaginatedResponse, parsePagination } from "../utils/pagination";
 import { sendError } from "../utils/http-error";
@@ -29,12 +36,20 @@ export const getAdminAnalytics = async (
   res: Response
 ): Promise<void> => {
   try {
+    const now = new Date();
+    const thirtyDaysStart = getLastNDaysStartUtc(30, now);
+
     const [
       roleAgg,
       totalVerifiedDoctors,
       pendingVerifications,
       apptAgg,
       topSpecialtiesAgg,
+      unpaidAppointments,
+      specialtiesByDoctorAgg,
+      paidTxTotalAgg,
+      dailyAppt30dRows,
+      dailyRevenue30dRows,
     ] = await Promise.all([
       User.aggregate<{ _id: UserRole; count: number }>([
         { $match: { isSuspended: { $ne: true } } },
@@ -116,6 +131,72 @@ export const getAdminAnalytics = async (
           },
         },
       ]),
+      Appointment.countDocuments({
+        status: "Pending",
+        paymentStatus: { $ne: "Paid" },
+      }),
+      User.aggregate<{ department: string; doctorCount: number }>([
+        {
+          $match: {
+            role: "operator",
+            isVerified: true,
+            isSuspended: { $ne: true },
+            department: { $exists: true, $nin: [null, ""] },
+          },
+        },
+        {
+          $group: {
+            _id: "$department",
+            doctorCount: { $sum: 1 },
+          },
+        },
+        { $sort: { doctorCount: -1, _id: 1 } },
+        { $limit: 8 },
+        {
+          $project: {
+            _id: 0,
+            department: "$_id",
+            doctorCount: 1,
+          },
+        },
+      ]),
+      Transaction.aggregate<{ totalPaidRevenue: number }>([
+        { $match: { status: "Paid" } },
+        {
+          $group: {
+            _id: null,
+            totalPaidRevenue: { $sum: "$amount" },
+          },
+        },
+        { $project: { _id: 0, totalPaidRevenue: 1 } },
+      ]),
+      Appointment.aggregate<DateCountRow>([
+        { $match: { createdAt: { $gte: thirtyDaysStart } } },
+        {
+          $group: {
+            _id: {
+              $dateToString: { format: "%Y-%m-%d", date: "$createdAt" },
+            },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+      Transaction.aggregate<DateAmountRow>([
+        {
+          $match: {
+            status: "Paid",
+            createdAt: { $gte: thirtyDaysStart },
+          },
+        },
+        {
+          $group: {
+            _id: {
+              $dateToString: { format: "%Y-%m-%d", date: "$createdAt" },
+            },
+            amount: { $sum: "$amount" },
+          },
+        },
+      ]),
     ]);
 
     const usersByRole: Record<UserRole, number> = {
@@ -139,17 +220,30 @@ export const getAdminAnalytics = async (
       totalRevenue: 0,
     };
 
+    const totalPaidRevenue = paidTxTotalAgg[0]?.totalPaidRevenue ?? 0;
+    const dailySeries30d = buildLastNDaysSeries(
+      30,
+      dailyAppt30dRows,
+      dailyRevenue30dRows,
+      now
+    );
+
     res.status(200).json({
       status: "ok",
       analytics: {
         totalUsers,
         usersByRole,
+        totalDoctors: usersByRole.operator,
         totalVerifiedDoctors,
         pendingVerifications,
+        unpaidAppointments,
         totalAppointments: apptStats.totalAppointments,
         activeAppointments: apptStats.activeAppointments,
         totalRevenue: apptStats.totalRevenue,
+        totalPaidRevenue,
         topSpecialties: topSpecialtiesAgg,
+        specialtiesByDoctorCount: specialtiesByDoctorAgg,
+        dailySeries30d,
       },
     });
   } catch {
@@ -277,6 +371,18 @@ export const verifyDoctor = async (
 
     await target.save();
 
+    await createNotification({
+      recipient: target._id as mongoose.Types.ObjectId,
+      type: "doctor_verified",
+      title: body.verified
+        ? "Doctor Account Verified"
+        : "Verification Request Update",
+      message: body.verified
+        ? "Congratulations! Your specialist profile is now verified and visible to patients."
+        : `Your verification request was not approved: ${target.rejectionReason}`,
+      link: "/dashboard/operator",
+    });
+
     res.status(200).json({
       status: "ok",
       user: target.toPublicUser(),
@@ -380,6 +486,18 @@ export const updateUserRole = async (
     target.role = nextRole as UserRole;
     await target.save();
 
+    await createNotification({
+      recipient: target._id as mongoose.Types.ObjectId,
+      type: "doctor_verified",
+      title: body.verified
+        ? "Doctor Account Verified"
+        : "Verification Request Update",
+      message: body.verified
+        ? "Congratulations! Your specialist profile is now verified and visible to patients."
+        : `Your verification request was not approved: ${target.rejectionReason}`,
+      link: "/dashboard/operator",
+    });
+
     res.status(200).json({
       status: "ok",
       user: target.toPublicUser(),
@@ -431,6 +549,18 @@ export const updateUserSuspension = async (
 
     target.isSuspended = body.suspended;
     await target.save();
+
+    await createNotification({
+      recipient: target._id as mongoose.Types.ObjectId,
+      type: "doctor_verified",
+      title: body.verified
+        ? "Doctor Account Verified"
+        : "Verification Request Update",
+      message: body.verified
+        ? "Congratulations! Your specialist profile is now verified and visible to patients."
+        : `Your verification request was not approved: ${target.rejectionReason}`,
+      link: "/dashboard/operator",
+    });
 
     res.status(200).json({
       status: "ok",
