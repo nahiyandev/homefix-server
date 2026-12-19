@@ -9,10 +9,19 @@ import { Review } from "../models/review.model";
 import { Slot } from "../models/slot.model";
 import { Transaction } from "../models/transaction.model";
 import { User } from "../models/user.model";
+import {
+  sendAppointmentCancelledEmail,
+  sendBookingConfirmedEmail,
+} from "../services/email.service";
 import { releaseExpiredHolds } from "../services/hold-expiry.service";
 import { createNotification } from "../services/notification.service";
+import { emitSlotUpdate } from "../services/slot-events.service";
 import type { AuthenticatedRequest } from "../types/auth-request";
 import { validateAllowedBody } from "../utils/field-guard";
+import {
+  normalizeConsultationMode,
+  resolveConfirmedMeetingLink,
+} from "../utils/meeting";
 import { buildPaginatedResponse, parsePagination } from "../utils/pagination";
 import {
   getTodayUtcMidnight,
@@ -77,14 +86,14 @@ const validateMeetingLink = (raw: string): string | null => {
 };
 
 const resolveSlotMode = (
-  explicitMode?: "In-Person" | "Online",
+  explicitMode?: "In-Person" | "Offline" | "Online",
   slot?: PopulatedSlot | mongoose.Types.ObjectId | null
-): "In-Person" | "Online" | undefined => {
-  if (explicitMode === "Online" || explicitMode === "In-Person") {
-    return explicitMode;
+): "Online" | "Offline" | undefined => {
+  if (explicitMode) {
+    return normalizeConsultationMode(explicitMode);
   }
   if (slot && typeof slot === "object" && "mode" in slot && slot.mode) {
-    return slot.mode;
+    return normalizeConsultationMode(slot.mode);
   }
   return undefined;
 };
@@ -120,7 +129,7 @@ const formatAppointment = (doc: {
   slot?: PopulatedSlot | mongoose.Types.ObjectId | null;
   date: Date;
   slotTime: string;
-  consultationMode?: "In-Person" | "Online";
+  consultationMode?: "In-Person" | "Offline" | "Online";
   contactPhone?: string;
   reason?: string;
   medicalHistory?: string;
@@ -184,7 +193,7 @@ const formatDoctorAppointment = (
     slot?: PopulatedSlot | mongoose.Types.ObjectId | null;
     date: Date;
     slotTime: string;
-    consultationMode?: "In-Person" | "Online";
+    consultationMode?: "In-Person" | "Offline" | "Online";
     contactPhone?: string;
     reason?: string;
     medicalHistory?: string;
@@ -414,7 +423,39 @@ export const cancelMyAppointment = async (
         { _id: appointment.slot },
         { $set: { isBooked: false } }
       );
+      emitSlotUpdate({
+        doctorId: String(appointment.doctor),
+        slotId: String(appointment.slot),
+        action: "released",
+        isBooked: false,
+        date: appointment.date.toISOString().slice(0, 10),
+      });
     }
+
+    const doctorForEmail = await User.findById(appointment.doctor)
+      .select("name email")
+      .lean();
+    const cancelDate = appointment.date.toISOString().slice(0, 10);
+    await Promise.all([
+      sendAppointmentCancelledEmail({
+        to: req.user.email,
+        recipientName: req.user.name,
+        otherPartyName: doctorForEmail?.name || "Specialist",
+        date: cancelDate,
+        slotTime: appointment.slotTime,
+      }),
+      ...(doctorForEmail?.email
+        ? [
+            sendAppointmentCancelledEmail({
+              to: doctorForEmail.email,
+              recipientName: doctorForEmail.name || "Doctor",
+              otherPartyName: req.user.name,
+              date: cancelDate,
+              slotTime: appointment.slotTime,
+            }),
+          ]
+        : []),
+    ]);
 
     await appointment.populate("doctor", DOCTOR_PUBLIC_SELECT);
     await appointment.populate("slot", "mode");
@@ -637,11 +678,11 @@ export const updateAppointmentStatus = async (
     );
 
     if (hasMeetingLinkField && validatedMeetingLink) {
-      if (effectiveMode === "In-Person") {
+      if (effectiveMode !== "Online") {
         sendError(
           res,
           400,
-          "Google Meet links can only be added to Online consultations."
+          "Meeting links can only be added to Online consultations."
         );
         return;
       }
@@ -653,7 +694,6 @@ export const updateAppointmentStatus = async (
     const previousStatus = appointment.status;
     if (parsedNextStatus && parsedNextStatus !== previousStatus) {
       if (parsedNextStatus === "Cancelled") {
-        // Any active status (Pending, Confirmed, In-Progress) can transition to Cancelled
         if (previousStatus === "Completed") {
           sendError(
             res,
@@ -689,6 +729,13 @@ export const updateAppointmentStatus = async (
         }
       }
       appointment.status = parsedNextStatus;
+      if (parsedNextStatus === "Confirmed") {
+        appointment.meetingLink = resolveConfirmedMeetingLink(
+          effectiveMode,
+          String(appointment._id),
+          appointment.meetingLink
+        );
+      }
     }
 
     const patientRecipientId = appointment.patient;
@@ -703,12 +750,66 @@ export const updateAppointmentStatus = async (
         { _id: slotIdToRelease },
         { $set: { isBooked: false } }
       );
+      emitSlotUpdate({
+        doctorId: String(appointment.doctor),
+        slotId: String(slotIdToRelease),
+        action: "released",
+        isBooked: false,
+        date: appointment.date.toISOString().slice(0, 10),
+      });
     }
 
     await appointment.populate("patient", PATIENT_PUBLIC_SELECT);
 
     const dateLabel = appointment.date.toISOString().slice(0, 10);
     if (parsedNextStatus && parsedNextStatus !== previousStatus) {
+      const [patientEmailDoc, doctorEmailDoc] = await Promise.all([
+        User.findById(patientRecipientId).select("name email").lean(),
+        User.findById(appointment.doctor)
+          .select("name email clinic location")
+          .lean(),
+      ]);
+
+      if (parsedNextStatus === "Confirmed" && patientEmailDoc?.email) {
+        await sendBookingConfirmedEmail({
+          to: patientEmailDoc.email,
+          patientName: patientEmailDoc.name || "Patient",
+          doctorName: doctorEmailDoc?.name || req.user.name,
+          date: dateLabel,
+          slotTime: appointment.slotTime,
+          mode: effectiveMode || "Offline",
+          meetingLink: appointment.meetingLink,
+          clinic:
+            [doctorEmailDoc?.clinic, doctorEmailDoc?.location]
+              .filter(Boolean)
+              .join(", ") || "...",
+        });
+      } else if (parsedNextStatus === "Cancelled") {
+        await Promise.all([
+          ...(patientEmailDoc?.email
+            ? [
+                sendAppointmentCancelledEmail({
+                  to: patientEmailDoc.email,
+                  recipientName: patientEmailDoc.name || "Patient",
+                  otherPartyName: doctorEmailDoc?.name || req.user.name,
+                  date: dateLabel,
+                  slotTime: appointment.slotTime,
+                }),
+              ]
+            : []),
+          ...(doctorEmailDoc?.email
+            ? [
+                sendAppointmentCancelledEmail({
+                  to: doctorEmailDoc.email,
+                  recipientName: doctorEmailDoc.name || "Doctor",
+                  otherPartyName: patientEmailDoc?.name || "Patient",
+                  date: dateLabel,
+                  slotTime: appointment.slotTime,
+                }),
+              ]
+            : []),
+        ]);
+      }
       const notifTitle =
         parsedNextStatus === "Confirmed"
           ? "Appointment Confirmed"
@@ -1120,7 +1221,7 @@ export const createAppointment = async (
         slot: reservedSlot._id,
         date: reservedSlot.date,
         slotTime: reservedSlot.startTime,
-        consultationMode: reservedSlot.mode,
+        consultationMode: normalizeConsultationMode(reservedSlot.mode),
         contactPhone: normalizedPhone,
         reason,
         ...(medicalHistory ? { medicalHistory } : {}),
@@ -1129,6 +1230,14 @@ export const createAppointment = async (
         consultationFee,
         holdExpiresAt,
         createdAt,
+      });
+
+      emitSlotUpdate({
+        doctorId: String(doctor._id),
+        slotId: String(reservedSlot._id),
+        action: "booked",
+        isBooked: true,
+        date: reservedSlot.date.toISOString().slice(0, 10),
       });
 
       await appointment.populate("doctor", DOCTOR_PUBLIC_SELECT);

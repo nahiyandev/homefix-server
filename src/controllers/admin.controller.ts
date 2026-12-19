@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { Appointment } from "../models/appointment.model";
 import { Transaction } from "../models/transaction.model";
 import { USER_ROLES, User, type UserRole } from "../models/user.model";
+import { sendDoctorVerifiedEmail } from "../services/email.service";
 import { createNotification } from "../services/notification.service";
 import type { AuthenticatedRequest } from "../types/auth-request";
 import {
@@ -379,17 +380,27 @@ export const verifyDoctor = async (
 
     await target.save();
 
-    await createNotification({
-      recipient: target._id as mongoose.Types.ObjectId,
-      type: "doctor_verified",
-      title: body.verified
-        ? "Doctor Account Verified"
-        : "Verification Request Update",
-      message: body.verified
-        ? "Congratulations! Your specialist profile is now verified and visible to patients."
-        : `Your verification request was not approved: ${target.rejectionReason}`,
-      link: "/dashboard/operator",
-    });
+    await Promise.all([
+      createNotification({
+        recipient: target._id as mongoose.Types.ObjectId,
+        type: "doctor_verified",
+        title: body.verified
+          ? "Doctor Account Verified"
+          : "Verification Request Update",
+        message: body.verified
+          ? "Congratulations! Your specialist profile is now verified and visible to patients."
+          : `Your verification request was not approved: ${target.rejectionReason}`,
+        link: "/dashboard/operator",
+      }),
+      ...(body.verified && target.email
+        ? [
+            sendDoctorVerifiedEmail({
+              to: target.email,
+              doctorName: target.name,
+            }),
+          ]
+        : []),
+    ]);
 
     res.status(200).json({
       status: "ok",
@@ -494,17 +505,27 @@ export const updateUserRole = async (
     target.role = nextRole as UserRole;
     await target.save();
 
-    await createNotification({
-      recipient: target._id as mongoose.Types.ObjectId,
-      type: "doctor_verified",
-      title: body.verified
-        ? "Doctor Account Verified"
-        : "Verification Request Update",
-      message: body.verified
-        ? "Congratulations! Your specialist profile is now verified and visible to patients."
-        : `Your verification request was not approved: ${target.rejectionReason}`,
-      link: "/dashboard/operator",
-    });
+    await Promise.all([
+      createNotification({
+        recipient: target._id as mongoose.Types.ObjectId,
+        type: "doctor_verified",
+        title: body.verified
+          ? "Doctor Account Verified"
+          : "Verification Request Update",
+        message: body.verified
+          ? "Congratulations! Your specialist profile is now verified and visible to patients."
+          : `Your verification request was not approved: ${target.rejectionReason}`,
+        link: "/dashboard/operator",
+      }),
+      ...(body.verified && target.email
+        ? [
+            sendDoctorVerifiedEmail({
+              to: target.email,
+              doctorName: target.name,
+            }),
+          ]
+        : []),
+    ]);
 
     res.status(200).json({
       status: "ok",
@@ -557,18 +578,6 @@ export const updateUserSuspension = async (
 
     target.isSuspended = body.suspended;
     await target.save();
-
-    await createNotification({
-      recipient: target._id as mongoose.Types.ObjectId,
-      type: "doctor_verified",
-      title: body.verified
-        ? "Doctor Account Verified"
-        : "Verification Request Update",
-      message: body.verified
-        ? "Congratulations! Your specialist profile is now verified and visible to patients."
-        : `Your verification request was not approved: ${target.rejectionReason}`,
-      link: "/dashboard/operator",
-    });
 
     res.status(200).json({
       status: "ok",

@@ -8,6 +8,7 @@ import analyticsRouter from "./routes/analytics.routes";
 import appointmentRouter from "./routes/appointment.routes";
 import authRouter from "./routes/auth.routes";
 import contactRouter from "./routes/contact.routes";
+import { sendAppointmentReminders } from "./controllers/cron.controller";
 import { getPublicDepartments } from "./controllers/department.controller";
 import { handleStripeWebhook } from "./controllers/payment.controller";
 import { getPublicSettings } from "./controllers/settings.controller";
@@ -16,6 +17,7 @@ import healthRouter from "./routes/health.routes";
 import notificationRouter from "./routes/notification.routes";
 import operatorRouter from "./routes/operator.routes";
 import paymentRouter from "./routes/payment.routes";
+import recordRouter from "./routes/record.routes";
 import reviewRouter from "./routes/review.routes";
 import slotRouter from "./routes/slot.routes";
 import uploadRouter from "./routes/upload.routes";
@@ -69,6 +71,8 @@ app.use("/api/contact", contactRouter);
 app.use("/api/ai", aiRouter);
 app.use("/api/wishlist", wishlistRouter);
 app.use("/api/notifications", notificationRouter);
+app.use("/api/records", recordRouter);
+app.get("/api/cron/reminders", sendAppointmentReminders);
 
 // JSON 404 handler for any unmatched route
 app.use((_req: Request, res: Response) => {

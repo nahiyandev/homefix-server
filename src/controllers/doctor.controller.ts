@@ -5,6 +5,7 @@ import { Slot } from "../models/slot.model";
 import { User } from "../models/user.model";
 import { releaseExpiredHolds } from "../services/hold-expiry.service";
 import { buildPaginatedResponse, parsePagination } from "../utils/pagination";
+import { normalizeConsultationMode } from "../utils/meeting";
 import { getSingleDoctorRatingStats } from "../utils/ratings";
 import {
   getTodayUtcMidnight,
@@ -120,8 +121,18 @@ const buildRatingLookupStages = () => [
   {
     $lookup: {
       from: "reviews",
-      localField: "_id",
-      foreignField: "doctor",
+      let: { doctorId: "$_id" },
+      pipeline: [
+        {
+          $match: {
+            $expr: { $eq: ["$doctor", "$$doctorId"] },
+            $or: [
+              { moderationStatus: "approved" },
+              { moderationStatus: { $exists: false } },
+            ],
+          },
+        },
+      ],
       as: "_reviews",
     },
   },
@@ -509,7 +520,7 @@ export const getDoctorPublicSlots = async (
           startTime: slot.startTime,
           endTime: slot.endTime,
           fee: slot.fee,
-          mode: slot.mode,
+          mode: normalizeConsultationMode(slot.mode),
           isBooked: booked,
           booked,
         };
@@ -517,5 +528,114 @@ export const getDoctorPublicSlots = async (
     });
   } catch {
     sendError(res, 500, "Failed to load specialist slots.");
+  }
+};
+
+export const getDoctorAvailabilityCalendar = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
+
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    sendError(res, 404, "Specialist not found.");
+    return;
+  }
+
+  const rawMonth = getQueryString(req.query.month);
+  const now = new Date();
+  const monthStr =
+    rawMonth ||
+    `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+
+  const monthMatch = /^(\d{4})-(\d{2})$/.exec(monthStr);
+  if (!monthMatch) {
+    sendError(
+      res,
+      400,
+      "Invalid month format. Expected YYYY-MM.",
+      "VALIDATION_ERROR"
+    );
+    return;
+  }
+
+  const year = Number(monthMatch[1]);
+  const monthNum = Number(monthMatch[2]);
+  if (monthNum < 1 || monthNum > 12) {
+    sendError(res, 400, "Month must be between 01 and 12.", "VALIDATION_ERROR");
+    return;
+  }
+
+  try {
+    const doctor = await User.findOne({
+      _id: id,
+      role: "operator",
+      isVerified: true,
+      isSuspended: { $ne: true },
+    }).select("_id");
+
+    if (!doctor) {
+      sendError(res, 404, "Specialist not found.");
+      return;
+    }
+
+    await releaseExpiredHolds({
+      doctorId: doctor._id as mongoose.Types.ObjectId,
+    });
+
+    const startOfMonth = new Date(Date.UTC(year, monthNum - 1, 1));
+    const startOfNextMonth = new Date(Date.UTC(year, monthNum, 1));
+
+    const slots = await Slot.find({
+      doctor: doctor._id,
+      date: { $gte: startOfMonth, $lt: startOfNextMonth },
+    }).lean();
+
+    const slotIds = slots.map((s) => s._id);
+    const confirmedAppointments =
+      slotIds.length > 0
+        ? await Appointment.find({
+            doctor: doctor._id,
+            slot: { $in: slotIds },
+            status: "Confirmed",
+          })
+            .select("slot")
+            .lean()
+        : [];
+
+    const confirmedSet = new Set(
+      confirmedAppointments
+        .map((a) => (a.slot ? String(a.slot) : ""))
+        .filter(Boolean)
+    );
+
+    const days: Record<
+      string,
+      { free: number; booked: number; total: number }
+    > = {};
+
+    for (const slot of slots) {
+      const dayKey = new Date(slot.date).toISOString().slice(0, 10);
+      if (!days[dayKey]) {
+        days[dayKey] = { free: 0, booked: 0, total: 0 };
+      }
+      const isBooked = Boolean(
+        slot.isBooked || confirmedSet.has(String(slot._id))
+      );
+      days[dayKey].total += 1;
+      if (isBooked) {
+        days[dayKey].booked += 1;
+      } else {
+        days[dayKey].free += 1;
+      }
+    }
+
+    res.status(200).json({
+      status: "ok",
+      month: monthStr,
+      days,
+    });
+  } catch {
+    sendError(res, 500, "Failed to load availability calendar.");
   }
 };

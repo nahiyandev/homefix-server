@@ -4,11 +4,21 @@ import { OAuth2Client } from "google-auth-library";
 import { env } from "../config/env";
 import { Department } from "../models/department.model";
 import { User } from "../models/user.model";
+import { sendPasswordResetEmail } from "../services/email.service";
 import type { AuthenticatedRequest } from "../types/auth-request";
+import { clearAuthCookie, setAuthCookie } from "../utils/cookies";
 import { validateAllowedBody } from "../utils/field-guard";
 import { signAuthToken } from "../utils/jwt";
 import { validateRegistrationInput } from "../utils/validation";
 import { sendError } from "../utils/http-error";
+
+const RESET_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
+const PASSWORD_UPPER_REGEX = /[A-Z]/;
+const PASSWORD_LOWER_REGEX = /[a-z]/;
+const EMAIL_FORMAT_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const hashResetToken = (rawToken: string): string =>
+  crypto.createHash("sha256").update(rawToken).digest("hex");
 
 const googleClient = new OAuth2Client();
 
@@ -110,6 +120,8 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       role: user.role,
     });
 
+    setAuthCookie(res, token);
+
     res.status(201).json({
       status: "ok",
       user: user.toPublicUser(),
@@ -165,6 +177,8 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       role: user.role,
     });
 
+    setAuthCookie(res, token);
+
     res.status(200).json({
       status: "ok",
       user: user.toPublicUser(),
@@ -172,6 +186,135 @@ export const login = async (req: Request, res: Response): Promise<void> => {
     });
   } catch {
     sendError(res, 500, "Failed to log in.");
+  }
+};
+
+export const logout = (_req: Request, res: Response): void => {
+  clearAuthCookie(res);
+  res.status(200).json({
+    status: "ok",
+    message: "Logged out successfully.",
+  });
+};
+
+export const forgotPassword = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  const guard = validateAllowedBody(req.body, ["email"]);
+  if (!guard.ok) {
+    sendError(res, 403, guard.message);
+    return;
+  }
+
+  const email =
+    typeof guard.data.email === "string"
+      ? guard.data.email.trim().toLowerCase()
+      : "";
+
+  if (!email || !EMAIL_FORMAT_REGEX.test(email)) {
+    sendError(res, 400, "Please enter a valid email address.", "VALIDATION_ERROR");
+    return;
+  }
+
+  try {
+    const user = await User.findOne({ email });
+
+    if (user && !user.isSuspended) {
+      const rawToken = crypto.randomBytes(32).toString("hex");
+      const tokenHash = hashResetToken(rawToken);
+      const expiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MS);
+
+      await User.updateOne(
+        { _id: user._id },
+        {
+          $set: {
+            resetPasswordTokenHash: tokenHash,
+            resetPasswordExpiresAt: expiresAt,
+          },
+        }
+      );
+
+      const resetUrl = `${env.clientUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
+      await sendPasswordResetEmail({
+        to: user.email,
+        name: user.name,
+        resetUrl,
+      });
+    }
+
+    res.status(200).json({
+      status: "ok",
+      message:
+        "If an account exists for that email, password reset instructions have been sent.",
+    });
+  } catch {
+    sendError(res, 500, "Failed to process password reset request.");
+  }
+};
+
+export const resetPassword = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  const guard = validateAllowedBody(req.body, ["token", "password"]);
+  if (!guard.ok) {
+    sendError(res, 403, guard.message);
+    return;
+  }
+
+  const rawToken =
+    typeof guard.data.token === "string" ? guard.data.token.trim() : "";
+  const newPassword =
+    typeof guard.data.password === "string" ? guard.data.password : "";
+
+  if (!rawToken || rawToken.length < 16) {
+    sendError(res, 400, "Invalid or expired password reset token.");
+    return;
+  }
+
+  if (
+    newPassword.length < 6 ||
+    !PASSWORD_UPPER_REGEX.test(newPassword) ||
+    !PASSWORD_LOWER_REGEX.test(newPassword)
+  ) {
+    sendError(
+      res,
+      400,
+      "Password must be at least 6 characters long and contain both uppercase and lowercase letters.",
+      "VALIDATION_ERROR"
+    );
+    return;
+  }
+
+  try {
+    const tokenHash = hashResetToken(rawToken);
+    const user = await User.findOne({
+      resetPasswordTokenHash: tokenHash,
+      resetPasswordExpiresAt: { $gt: new Date() },
+    }).select("+password +resetPasswordTokenHash +resetPasswordExpiresAt");
+
+    if (!user) {
+      sendError(res, 400, "Invalid or expired password reset token.");
+      return;
+    }
+
+    if (user.isSuspended) {
+      sendError(res, 403, "Your account has been suspended. Please contact support.");
+      return;
+    }
+
+    user.password = newPassword;
+    user.resetPasswordTokenHash = undefined;
+    user.resetPasswordExpiresAt = undefined;
+    await user.save();
+
+    res.status(200).json({
+      status: "ok",
+      message: "Password updated successfully. You can now sign in.",
+    });
+  } catch {
+    sendError(res, 500, "Failed to reset password.");
   }
 };
 
@@ -240,6 +383,8 @@ export const googleAuth = async (
       id: String(user._id),
       role: user.role,
     });
+
+    setAuthCookie(res, token);
 
     res.status(200).json({
       status: "ok",

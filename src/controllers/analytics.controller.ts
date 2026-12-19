@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import { Appointment } from "../models/appointment.model";
 import { Department } from "../models/department.model";
-import { Review } from "../models/review.model";
+import { APPROVED_REVIEW_FILTER, Review } from "../models/review.model";
 import { User } from "../models/user.model";
 import { sendError } from "../utils/http-error";
 
@@ -24,8 +24,9 @@ export const getPublicAnalytics = async (
       }),
       Department.countDocuments({}),
       Appointment.countDocuments({ status: "Completed" }),
-      Review.countDocuments({}),
+      Review.countDocuments(APPROVED_REVIEW_FILTER),
       Review.aggregate<{ averageRating: number }>([
+        { $match: APPROVED_REVIEW_FILTER },
         {
           $group: {
             _id: null,

@@ -9,6 +9,10 @@ import {
   updateUserSuspension,
   verifyDoctor,
 } from "../controllers/admin.controller";
+import {
+  exportAdminCsv,
+  getAdminDoctorPerformance,
+} from "../controllers/admin-extra.controller";
 import { getAdminContacts } from "../controllers/contact.controller";
 import {
   createAdminDepartment,
@@ -16,6 +20,11 @@ import {
   getAdminDepartments,
   updateAdminDepartment,
 } from "../controllers/department.controller";
+import {
+  deleteReview,
+  getAdminReviews,
+  moderateReview,
+} from "../controllers/review.controller";
 import {
   getAdminSettings,
   updateAdminSettings,
@@ -27,13 +36,18 @@ const adminRouter = Router();
 adminRouter.use(authenticate, requireRole("admin"));
 
 adminRouter.get("/analytics", getAdminAnalytics);
+adminRouter.get("/export", exportAdminCsv);
 adminRouter.get("/doctors/pending", getPendingDoctors);
+adminRouter.get("/doctors/performance", getAdminDoctorPerformance);
 adminRouter.patch("/doctors/:id/verify", verifyDoctor);
 adminRouter.get("/users", getAdminUsers);
 adminRouter.patch("/users/:id/role", updateUserRole);
 adminRouter.patch("/users/:id/suspend", updateUserSuspension);
 adminRouter.get("/transactions", getAdminTransactions);
 adminRouter.get("/appointments", getAdminAppointments);
+adminRouter.get("/reviews", getAdminReviews);
+adminRouter.patch("/reviews/:id", moderateReview);
+adminRouter.delete("/reviews/:id", deleteReview);
 adminRouter.get("/contacts", getAdminContacts);
 adminRouter.get("/departments", getAdminDepartments);
 adminRouter.post("/departments", createAdminDepartment);

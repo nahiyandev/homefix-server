@@ -1,11 +1,28 @@
 import mongoose, { type Document, type Model, Schema } from "mongoose";
 
+export const REVIEW_MODERATION_STATUSES = [
+  "pending",
+  "approved",
+  "rejected",
+] as const;
+export type ReviewModerationStatus =
+  (typeof REVIEW_MODERATION_STATUSES)[number];
+
+// Existing reviews written before moderation have no moderationStatus field and stay approved
+export const APPROVED_REVIEW_FILTER: Record<string, unknown> = {
+  $or: [
+    { moderationStatus: "approved" },
+    { moderationStatus: { $exists: false } },
+  ],
+};
+
 export interface IReview extends Document {
   patient: mongoose.Types.ObjectId;
   doctor: mongoose.Types.ObjectId;
   appointment: mongoose.Types.ObjectId;
   rating: number;
   feedback: string;
+  moderationStatus: ReviewModerationStatus;
   createdAt: Date;
 }
 
@@ -36,6 +53,11 @@ const reviewSchema = new Schema<IReview>(
       type: String,
       required: [true, "Feedback is required"],
       trim: true,
+    },
+    moderationStatus: {
+      type: String,
+      enum: REVIEW_MODERATION_STATUSES,
+      default: "pending",
     },
     createdAt: {
       type: Date,

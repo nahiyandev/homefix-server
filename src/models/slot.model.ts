@@ -1,6 +1,6 @@
 import mongoose, { type Document, type Model, Schema } from "mongoose";
 
-export const SLOT_MODES = ["In-Person", "Online"] as const;
+export const SLOT_MODES = ["Online", "Offline", "In-Person"] as const;
 export type SlotMode = (typeof SLOT_MODES)[number];
 
 export interface ISlot extends Document {

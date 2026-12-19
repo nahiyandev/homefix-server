@@ -79,19 +79,25 @@ export const validateRegistrationInput = (
   }
 
   if (profileImage) {
-    try {
-      const parsed = new URL(profileImage);
-      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    const isSafeDataImage =
+      /^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(
+        profileImage
+      );
+    if (!isSafeDataImage) {
+      try {
+        const parsed = new URL(profileImage);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+          return {
+            valid: false,
+            error: "Profile image must be a valid http or https URL.",
+          };
+        }
+      } catch {
         return {
           valid: false,
-          error: "Profile image must be a valid http or https URL.",
+          error: "Profile image must be a valid URL.",
         };
       }
-    } catch {
-      return {
-        valid: false,
-        error: "Profile image must be a valid URL.",
-      };
     }
   }
 

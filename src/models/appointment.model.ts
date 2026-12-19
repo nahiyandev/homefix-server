@@ -26,7 +26,7 @@ export type AppointmentPaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
 export const PENDING_HOLD_DURATION_MS = 30 * 60 * 1000;
 
-export type ConsultationMode = "In-Person" | "Online";
+export type ConsultationMode = "Online" | "Offline" | "In-Person";
 
 export interface IAppointment extends Document {
   patient: mongoose.Types.ObjectId;
@@ -45,6 +45,7 @@ export interface IAppointment extends Document {
   transactionId?: string;
   consultationFee: number;
   holdExpiresAt?: Date;
+  reminderSentAt?: Date;
   createdAt: Date;
 }
 
@@ -76,7 +77,7 @@ const appointmentSchema = new Schema<IAppointment>(
     },
     consultationMode: {
       type: String,
-      enum: ["In-Person", "Online"],
+      enum: ["Online", "Offline", "In-Person"],
       default: undefined,
     },
     contactPhone: {
@@ -125,6 +126,10 @@ const appointmentSchema = new Schema<IAppointment>(
       min: [0, "Consultation fee cannot be negative"],
     },
     holdExpiresAt: {
+      type: Date,
+      default: undefined,
+    },
+    reminderSentAt: {
       type: Date,
       default: undefined,
     },

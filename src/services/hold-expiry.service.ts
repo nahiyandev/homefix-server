@@ -5,6 +5,7 @@ import {
 } from "../models/appointment.model";
 import { Slot } from "../models/slot.model";
 import { Transaction } from "../models/transaction.model";
+import { emitSlotUpdate } from "./slot-events.service";
 
 export interface ReleaseExpiredHoldsFilter {
   doctorId?: mongoose.Types.ObjectId | string;
@@ -124,12 +125,20 @@ export const releaseExpiredHolds = async (
     });
 
     if (!stillOccupied) {
-      const slotRes = await Slot.updateOne(
+      const releasedSlot = await Slot.findOneAndUpdate(
         { _id: slotId, isBooked: true },
-        { $set: { isBooked: false } }
-      );
-      if (slotRes.modifiedCount > 0) {
+        { $set: { isBooked: false } },
+        { returnDocument: "after" }
+      ).lean();
+      if (releasedSlot) {
         releasedSlots += 1;
+        emitSlotUpdate({
+          doctorId: String(releasedSlot.doctor),
+          slotId: String(releasedSlot._id),
+          action: "released",
+          isBooked: false,
+          date: new Date(releasedSlot.date).toISOString().slice(0, 10),
+        });
       }
     }
   }

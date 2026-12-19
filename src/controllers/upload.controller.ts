@@ -205,3 +205,43 @@ export const uploadLicenseDocument = async (
     mimeType: req.file.mimetype,
   });
 };
+
+export const uploadOnboardingPhoto = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  if (!req.file) {
+    sendError(res, 400, "Please provide an image file under the 'avatar' field.");
+    return;
+  }
+
+  const base64Image = req.file.buffer.toString("base64");
+  const apiKey = env.imgbbApiKey || process.env.IMGBB_API_KEY || "";
+
+  if (apiKey) {
+    try {
+      const params = new URLSearchParams();
+      params.append("image", base64Image);
+      const imgbbRes = await fetch(
+        `https://api.imgbb.com/1/upload?key=${encodeURIComponent(apiKey)}`,
+        { method: "POST", body: params }
+      );
+      const payload = (await imgbbRes.json()) as ImgBBResponse;
+      const hostedUrl = payload.data?.display_url || payload.data?.url;
+      if (imgbbRes.ok && payload.success && hostedUrl) {
+        res.status(200).json({
+          status: "ok",
+          url: hostedUrl,
+        });
+        return;
+      }
+    } catch {
+      // Fallback to safe data URL so registration works even without ImgBB key
+    }
+  }
+
+  res.status(200).json({
+    status: "ok",
+    url: `data:${req.file.mimetype};base64,${base64Image}`,
+  });
+};

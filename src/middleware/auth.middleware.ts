@@ -1,6 +1,7 @@
 import type { NextFunction, Response } from "express";
 import { User, type UserRole } from "../models/user.model";
 import type { AuthenticatedRequest } from "../types/auth-request";
+import { AUTH_COOKIE_NAME, parseCookies } from "../utils/cookies";
 import { verifyAuthToken } from "../utils/jwt";
 import { sendError } from "../utils/http-error";
 
@@ -10,16 +11,25 @@ export const authenticate = async (
   next: NextFunction
 ): Promise<void> => {
   const authHeader = req.headers.authorization;
+  let token = "";
 
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    sendError(res, 401, "Authentication required. Provide a valid Bearer token.");
-    return;
+  if (authHeader && authHeader.startsWith("Bearer ")) {
+    token = authHeader.slice("Bearer ".length).trim();
   }
 
-  const token = authHeader.slice("Bearer ".length).trim();
+  if (!token && req.headers.cookie) {
+    const cookies = parseCookies(req.headers.cookie);
+    if (cookies[AUTH_COOKIE_NAME]) {
+      token = cookies[AUTH_COOKIE_NAME].trim();
+    }
+  }
 
   if (!token) {
-    sendError(res, 401, "Authentication required. Provide a valid Bearer token.");
+    sendError(
+      res,
+      401,
+      "Authentication required. Provide a valid session cookie or Bearer token."
+    );
     return;
   }
 

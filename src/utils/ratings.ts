@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { Review } from "../models/review.model";
+import { APPROVED_REVIEW_FILTER, Review } from "../models/review.model";
 
 export interface DoctorRatingStats {
   averageRating: number | null;
@@ -22,7 +22,7 @@ export const getDoctorRatingStatsMap = async (
   }
 
   const rows = await Review.aggregate<RatingAggRow>([
-    { $match: { doctor: { $in: doctorIds } } },
+    { $match: { doctor: { $in: doctorIds }, ...APPROVED_REVIEW_FILTER } },
     {
       $group: {
         _id: "$doctor",

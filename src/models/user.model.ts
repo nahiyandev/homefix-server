@@ -22,6 +22,8 @@ export interface PublicUser {
   isVerified?: boolean;
   rejectionReason?: string;
   isSuspended: boolean;
+  resetPasswordTokenHash?: string;
+  resetPasswordExpiresAt?: Date;
   createdAt: Date;
 }
 
@@ -66,6 +68,8 @@ export interface IUser extends Document {
   isVerified?: boolean;
   rejectionReason?: string;
   isSuspended: boolean;
+  resetPasswordTokenHash?: string;
+  resetPasswordExpiresAt?: Date;
   createdAt: Date;
   comparePassword(candidatePassword: string): Promise<boolean>;
   toPublicUser(): PublicUser;
@@ -162,6 +166,16 @@ const userSchema = new Schema<IUser>(
     isSuspended: {
       type: Boolean,
       default: false,
+    },
+    resetPasswordTokenHash: {
+      type: String,
+      select: false,
+      default: undefined,
+    },
+    resetPasswordExpiresAt: {
+      type: Date,
+      select: false,
+      default: undefined,
     },
     createdAt: {
       type: Date,

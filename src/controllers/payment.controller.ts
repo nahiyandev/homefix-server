@@ -15,9 +15,17 @@ import {
 } from "../models/transaction.model";
 import { User } from "../models/user.model";
 import {
+  sendBookingConfirmedEmail,
+  sendPaymentReceiptEmail,
+} from "../services/email.service";
+import {
   createNotification,
   notifyAdmins,
 } from "../services/notification.service";
+import {
+  normalizeConsultationMode,
+  resolveConfirmedMeetingLink,
+} from "../utils/meeting";
 import {
   initiateSslCommerzSession,
   validateSslCommerzPayment,
@@ -162,9 +170,16 @@ export const finalizeSuccessfulPayment = async (
     return;
   }
 
+  const resolvedMode = normalizeConsultationMode(appointment.consultationMode);
   appointment.status = "Confirmed";
   appointment.paymentStatus = "Paid";
   appointment.transactionId = appointment.transactionId || tranId;
+  appointment.holdExpiresAt = undefined;
+  appointment.meetingLink = resolveConfirmedMeetingLink(
+    resolvedMode,
+    String(appointment._id),
+    appointment.meetingLink
+  );
 
   try {
     await appointment.save();
@@ -195,8 +210,8 @@ export const finalizeSuccessfulPayment = async (
   const effectiveAmount = amount > 0 ? amount : appointment.consultationFee;
   const dateLabel = appointment.date.toISOString().slice(0, 10);
   const [patientDoc, doctorDoc] = await Promise.all([
-    User.findById(appointment.patient).select("name").lean(),
-    User.findById(appointment.doctor).select("name").lean(),
+    User.findById(appointment.patient).select("name email").lean(),
+    User.findById(appointment.doctor).select("name email clinic location").lean(),
   ]);
   const patientName = patientDoc?.name || "A patient";
   const doctorName = doctorDoc?.name || "Specialist";
@@ -215,6 +230,31 @@ export const finalizeSuccessfulPayment = async (
       message: `${patientName} paid BDT ${effectiveAmount.toLocaleString()} for ${doctorName} (${method}).`,
       link: "/dashboard/admin/transactions",
     }),
+    ...(patientDoc?.email
+      ? [
+          sendPaymentReceiptEmail({
+            to: patientDoc.email,
+            patientName,
+            amount: effectiveAmount,
+            method,
+            transactionId: appointment.transactionId || tranId,
+            date: dateLabel,
+          }),
+          sendBookingConfirmedEmail({
+            to: patientDoc.email,
+            patientName,
+            doctorName,
+            date: dateLabel,
+            slotTime: appointment.slotTime,
+            mode: resolvedMode,
+            meetingLink: appointment.meetingLink,
+            clinic:
+              [doctorDoc?.clinic, doctorDoc?.location]
+                .filter(Boolean)
+                .join(", ") || "...",
+          }),
+        ]
+      : []),
   ]);
 };
 
@@ -832,11 +872,19 @@ export const initiateMfsPayment = async (
       status: "Paid",
     });
 
+    const resolvedMode = normalizeConsultationMode(appointment.consultationMode);
     appointment.paymentStatus = "Paid";
     appointment.transactionId = tx.transactionId;
     appointment.holdExpiresAt = undefined;
     if (appointment.status === "Pending") {
       appointment.status = "Confirmed";
+    }
+    if (appointment.status === "Confirmed") {
+      appointment.meetingLink = resolveConfirmedMeetingLink(
+        resolvedMode,
+        String(appointment._id),
+        appointment.meetingLink
+      );
     }
     await appointment.save();
 
@@ -845,6 +893,11 @@ export const initiateMfsPayment = async (
         $set: { isBooked: true },
       });
     }
+
+    const doctorInfo = await User.findById(appointment.doctor)
+      .select("name clinic location")
+      .lean();
+    const dateLabel = appointment.date.toISOString().slice(0, 10);
 
     await Promise.all([
       createNotification({
@@ -867,6 +920,27 @@ export const initiateMfsPayment = async (
         message: `${req.user.name} paid BDT ${appointment.consultationFee.toLocaleString()} via ${methodLabel} (TrxID: ${trxId}, sender: ${senderNumber}).`,
         link: "/dashboard/admin/transactions",
       }),
+      sendPaymentReceiptEmail({
+        to: req.user.email,
+        patientName: req.user.name,
+        amount: appointment.consultationFee,
+        method: methodLabel,
+        transactionId: trxId,
+        date: dateLabel,
+      }),
+      sendBookingConfirmedEmail({
+        to: req.user.email,
+        patientName: req.user.name,
+        doctorName: doctorInfo?.name || "Specialist",
+        date: dateLabel,
+        slotTime: appointment.slotTime,
+        mode: resolvedMode,
+        meetingLink: appointment.meetingLink,
+        clinic:
+          [doctorInfo?.clinic, doctorInfo?.location]
+            .filter(Boolean)
+            .join(", ") || "...",
+      }),
     ]);
 
     res.status(201).json({
@@ -877,6 +951,9 @@ export const initiateMfsPayment = async (
         status: appointment.status,
         paymentStatus: appointment.paymentStatus,
         transactionId: appointment.transactionId,
+        ...(appointment.meetingLink
+          ? { meetingLink: appointment.meetingLink }
+          : {}),
       },
     });
   } catch {

@@ -4,6 +4,7 @@ import {
   handleLicenseUploadMiddleware,
   uploadAvatar,
   uploadLicenseDocument,
+  uploadOnboardingPhoto,
 } from "../controllers/upload.controller";
 import { authenticate } from "../middleware/auth.middleware";
 
@@ -14,6 +15,12 @@ uploadRouter.post(
   authenticate,
   handleAvatarUploadMiddleware,
   uploadAvatar
+);
+
+uploadRouter.post(
+  "/onboarding-photo",
+  handleAvatarUploadMiddleware,
+  uploadOnboardingPhoto
 );
 
 uploadRouter.post(

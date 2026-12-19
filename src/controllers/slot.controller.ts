@@ -1,8 +1,13 @@
-import type { Response } from "express";
+import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import { SLOT_MODES, Slot, type ISlot, type SlotMode } from "../models/slot.model";
 import { releaseExpiredHolds } from "../services/hold-expiry.service";
+import {
+  emitSlotUpdate,
+  subscribeSlotUpdates,
+} from "../services/slot-events.service";
 import type { AuthenticatedRequest } from "../types/auth-request";
+import { normalizeConsultationMode } from "../utils/meeting";
 import {
   formatMinutesTo12Hour,
   getTodayUtcMidnight,
@@ -31,7 +36,7 @@ const formatSlot = (slot: ISlot) => ({
   startTime: slot.startTime,
   endTime: slot.endTime,
   fee: slot.fee,
-  mode: slot.mode,
+  mode: normalizeConsultationMode(slot.mode),
   isBooked: Boolean(slot.isBooked),
   createdAt: slot.createdAt,
 });
@@ -84,13 +89,14 @@ const validateSlotPayload = (
   const rawMode =
     typeof body.mode === "string" && body.mode.trim()
       ? body.mode.trim()
-      : "In-Person";
+      : "Offline";
   if (!SLOT_MODES.includes(rawMode as SlotMode)) {
     return {
       valid: false,
-      error: "Mode must be either 'In-Person' or 'Online'.",
+      error: "Mode must be either 'Online' or 'Offline'.",
     };
   }
+  const normalizedMode: SlotMode = normalizeConsultationMode(rawMode);
 
   return {
     valid: true,
@@ -101,7 +107,7 @@ const validateSlotPayload = (
       startMinutes,
       endMinutes,
       fee,
-      mode: rawMode as SlotMode,
+      mode: normalizedMode,
     },
   };
 };
@@ -227,6 +233,14 @@ export const createSlot = async (
       isBooked: false,
     });
 
+    emitSlotUpdate({
+      doctorId: String(req.user._id),
+      slotId: String(slot._id),
+      action: "created",
+      isBooked: false,
+      date: slot.date.toISOString().slice(0, 10),
+    });
+
     res.status(201).json({
       status: "ok",
       slot: formatSlot(slot),
@@ -318,6 +332,14 @@ export const updateSlot = async (
 
     await slot.save();
 
+    emitSlotUpdate({
+      doctorId: String(req.user._id),
+      slotId: String(slot._id),
+      action: "updated",
+      isBooked: Boolean(slot.isBooked),
+      date: slot.date.toISOString().slice(0, 10),
+    });
+
     res.status(200).json({
       status: "ok",
       slot: formatSlot(slot),
@@ -360,7 +382,15 @@ export const deleteSlot = async (
       return;
     }
 
+    const deletedDate = slot.date.toISOString().slice(0, 10);
     await slot.deleteOne();
+
+    emitSlotUpdate({
+      doctorId: String(req.user._id),
+      slotId: String(slot._id),
+      action: "deleted",
+      date: deletedDate,
+    });
 
     res.status(200).json({
       status: "ok",
@@ -370,4 +400,46 @@ export const deleteSlot = async (
   } catch {
     sendError(res, 500, "Failed to delete slot.");
   }
+};
+
+export const streamDoctorSlots = (req: Request, res: Response): void => {
+  const doctorId =
+    typeof req.query.doctorId === "string" ? req.query.doctorId.trim() : "";
+
+  if (!doctorId || !mongoose.Types.ObjectId.isValid(doctorId)) {
+    sendError(res, 400, "Valid doctorId query parameter is required.", "VALIDATION_ERROR");
+    return;
+  }
+
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders?.();
+
+  res.write(
+    `event: connected\ndata: ${JSON.stringify({ doctorId, timestamp: new Date().toISOString() })}\n\n`
+  );
+
+  const unsubscribe = subscribeSlotUpdates(doctorId, (payload) => {
+    try {
+      res.write(`event: slot_update\ndata: ${JSON.stringify(payload)}\n\n`);
+    } catch {
+      // Connection already closed
+    }
+  });
+
+  const heartbeat = setInterval(() => {
+    try {
+      res.write(`: ping ${Date.now()}\n\n`);
+    } catch {
+      clearInterval(heartbeat);
+      unsubscribe();
+    }
+  }, 25_000);
+
+  req.on("close", () => {
+    clearInterval(heartbeat);
+    unsubscribe();
+  });
 };

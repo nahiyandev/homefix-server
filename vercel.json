@@ -4,5 +4,11 @@
       "includeFiles": "assets/**"
     }
   },
+  "crons": [
+    {
+      "path": "/api/cron/reminders",
+      "schedule": "0 2 * * *"
+    }
+  ],
   "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }]
 }

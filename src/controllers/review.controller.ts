@@ -1,7 +1,11 @@
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import { Appointment } from "../models/appointment.model";
-import { Review } from "../models/review.model";
+import {
+  APPROVED_REVIEW_FILTER,
+  Review,
+  type ReviewModerationStatus,
+} from "../models/review.model";
 import { User } from "../models/user.model";
 import type { AuthenticatedRequest } from "../types/auth-request";
 import { validateAllowedBody } from "../utils/field-guard";
@@ -90,6 +94,7 @@ export const createReview = async (
       appointment: appointment._id,
       rating,
       feedback,
+      moderationStatus: "pending",
     });
 
     const stats = await getSingleDoctorRatingStats(appointment.doctor);
@@ -103,6 +108,7 @@ export const createReview = async (
         patientName: req.user.name,
         rating: review.rating,
         feedback: review.feedback,
+        moderationStatus: review.moderationStatus,
         createdAt: review.createdAt,
       },
       doctorRating: stats,
@@ -148,7 +154,7 @@ export const getDoctorReviews = async (
     }
 
     const [reviews, stats] = await Promise.all([
-      Review.find({ doctor: doctor._id })
+      Review.find({ doctor: doctor._id, ...APPROVED_REVIEW_FILTER })
         .sort({ createdAt: -1 })
         .populate("patient", "name"),
       getSingleDoctorRatingStats(doctor._id as mongoose.Types.ObjectId),
@@ -192,13 +198,13 @@ export const getPublicReviews = async (
 
   try {
     const [reviews, totalItems] = await Promise.all([
-      Review.find({})
+      Review.find(APPROVED_REVIEW_FILTER)
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(pageSize)
         .populate("patient", "name")
         .populate("doctor", "name department"),
-      Review.countDocuments({}),
+      Review.countDocuments(APPROVED_REVIEW_FILTER),
     ]);
 
     const items = reviews.map((item) => {
@@ -223,5 +229,166 @@ export const getPublicReviews = async (
     });
   } catch {
     sendError(res, 500, "Failed to load patient feedback.");
+  }
+};
+
+export const getAdminReviews = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  const pagination = parsePagination(req.query, {
+    defaultPageSize: 20,
+    maxPageSize: 100,
+  });
+  if (!pagination.ok) {
+    sendError(res, 400, pagination.error.message, "VALIDATION_ERROR");
+    return;
+  }
+
+  const { page, pageSize, skip } = pagination;
+  const rawStatus =
+    typeof req.query.status === "string"
+      ? req.query.status.trim().toLowerCase()
+      : "all";
+
+  const filter: Record<string, unknown> = {};
+  if (rawStatus === "pending") {
+    filter.moderationStatus = "pending";
+  } else if (rawStatus === "approved") {
+    Object.assign(filter, APPROVED_REVIEW_FILTER);
+  } else if (rawStatus === "rejected") {
+    filter.moderationStatus = "rejected";
+  }
+
+  try {
+    const [reviews, totalItems] = await Promise.all([
+      Review.find(filter)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(pageSize)
+        .populate("patient", "name")
+        .populate("doctor", "name department"),
+      Review.countDocuments(filter),
+    ]);
+
+    const items = reviews.map((item) => {
+      const patientObj = item.patient as unknown as PopulatedName | null;
+      const doctorObj = item.doctor as unknown as PopulatedName | null;
+      const resolvedStatus: ReviewModerationStatus =
+        item.moderationStatus || "approved";
+      return {
+        id: String(item._id),
+        appointment: String(item.appointment),
+        patientName: patientObj?.name || "Verified Patient",
+        doctorName: doctorObj?.name || "Verified Specialist",
+        department: doctorObj?.department || "Specialist Care",
+        rating: item.rating,
+        feedback: item.feedback,
+        status: resolvedStatus,
+        moderationStatus: resolvedStatus,
+        createdAt: item.createdAt,
+      };
+    });
+
+    res.status(200).json(buildPaginatedResponse(items, page, pageSize, totalItems));
+  } catch {
+    sendError(res, 500, "Failed to load reviews for moderation.");
+  }
+};
+
+export const moderateReview = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    sendError(res, 404, "Review not found.");
+    return;
+  }
+
+  const guard = validateAllowedBody(req.body, ["status", "moderationStatus"]);
+  if (!guard.ok) {
+    sendError(res, 403, guard.message);
+    return;
+  }
+
+  const rawStatus =
+    typeof guard.data.status === "string"
+      ? guard.data.status.trim().toLowerCase()
+      : typeof guard.data.moderationStatus === "string"
+        ? guard.data.moderationStatus.trim().toLowerCase()
+        : "";
+
+  if (rawStatus !== "approved" && rawStatus !== "rejected") {
+    sendError(
+      res,
+      400,
+      "Status must be either 'approved' or 'rejected'.",
+      "VALIDATION_ERROR"
+    );
+    return;
+  }
+
+  try {
+    const review = await Review.findByIdAndUpdate(
+      id,
+      { $set: { moderationStatus: rawStatus } },
+      { returnDocument: "after" }
+    )
+      .populate("patient", "name")
+      .populate("doctor", "name department");
+
+    if (!review) {
+      sendError(res, 404, "Review not found.");
+      return;
+    }
+
+    const patientObj = review.patient as unknown as PopulatedName | null;
+    const doctorObj = review.doctor as unknown as PopulatedName | null;
+
+    res.status(200).json({
+      status: "ok",
+      review: {
+        id: String(review._id),
+        appointment: String(review.appointment),
+        patientName: patientObj?.name || "Verified Patient",
+        doctorName: doctorObj?.name || "Verified Specialist",
+        department: doctorObj?.department || "Specialist Care",
+        rating: review.rating,
+        feedback: review.feedback,
+        status: review.moderationStatus,
+        moderationStatus: review.moderationStatus,
+        createdAt: review.createdAt,
+      },
+    });
+  } catch {
+    sendError(res, 500, "Failed to update review moderation status.");
+  }
+};
+
+export const deleteReview = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    sendError(res, 404, "Review not found.");
+    return;
+  }
+
+  try {
+    const deleted = await Review.findByIdAndDelete(id);
+    if (!deleted) {
+      sendError(res, 404, "Review not found.");
+      return;
+    }
+
+    res.status(200).json({
+      status: "ok",
+      id: String(deleted._id),
+      message: "Review deleted successfully.",
+    });
+  } catch {
+    sendError(res, 500, "Failed to delete review.");
   }
 };

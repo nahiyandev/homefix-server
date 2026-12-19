@@ -1,7 +1,7 @@
 import type { Response } from "express";
 import mongoose from "mongoose";
 import { Appointment } from "../models/appointment.model";
-import { Review } from "../models/review.model";
+import { APPROVED_REVIEW_FILTER, Review } from "../models/review.model";
 import { Transaction } from "../models/transaction.model";
 import type { AuthenticatedRequest } from "../types/auth-request";
 import {
@@ -234,7 +234,7 @@ export const getOperatorAnalytics = async (
           },
         },
       ]),
-      Review.find({ doctor: doctorId })
+      Review.find({ doctor: doctorId, ...APPROVED_REVIEW_FILTER })
         .sort({ createdAt: -1 })
         .limit(5)
         .populate("patient", "name"),
