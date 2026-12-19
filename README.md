@@ -97,11 +97,11 @@ This repository deploys to Vercel via its serverless Express adapter (`api/index
 - `CLIENT_URL=https://safecare-health.vercel.app`
 - `MONGODB_URI` — MongoDB Atlas connection string (database `safecare`)
 - `JWT_SECRET` — freshly generated 32-byte hex secret (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`)
-- `SSLCOMMERZ_STORE_ID` & `SSLCOMMERZ_STORE_PASSWORD` — SSLCommerz **sandbox** credentials
-- `STRIPE_SECRET_KEY` & `STRIPE_WEBHOOK_SECRET` — Stripe **test mode** secret key (`sk_test_...`) and webhook signing secret (`whsec_...`)
+- `SSLCOMMERZ_STORE_ID` & `SSLCOMMERZ_STORE_PASSWORD` — *(not used — SSLCommerz dropped; Stripe + Mobile Banking are the active payment methods)*
+- `STRIPE_SECRET_KEY` & `STRIPE_WEBHOOK_SECRET` — Stripe **test mode** secret key and webhook signing secret
 - `GEMINI_API_KEY` — Google Gemini API key
 - `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET` — Google OAuth credentials
-- `IMGBB_API_KEY` — ImgBB API key for avatar uploads
+- `IMGBB_API_KEY` — ImgBB API key for avatar and license uploads
 
 ## API Endpoints
 
@@ -138,7 +138,7 @@ This repository deploys to Vercel via its serverless Express adapter (`api/index
 | Method | Endpoint              | Access              | Description                                                                                                                   |
 | ------ | --------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `POST` | `/api/reviews`        | Patient (`patient`) | Submit a rating (1–5) and feedback for the patient's own `Completed` appointment (`403` otherwise, `409` on duplicate review) |
-| `GET`  | `/api/reviews/public` | Public              | Paginated latest verified patient reviews (`?page=`, `?pageSize=`, `{ data, reviews, pagination }`) with reviewer name, specialist name, department, rating, and feedback |
+| `GET`  | `/api/reviews/public` | Public              | Paginated latest verified patient reviews (`?page=`, `?pageSize=`, returns `{ data, reviews, pagination: { page, pageSize, totalItems, totalPages, hasNext } }`) with reviewer name, specialist name, department, rating, and feedback |
 
 ### Contact Messages
 
@@ -147,52 +147,47 @@ This repository deploys to Vercel via its serverless Express adapter (`api/index
 | `POST` | `/api/contact`        | Public          | Validate and store a support message (`name`, `email`, `subject`, `message`) in MongoDB |
 | `GET`  | `/api/admin/contacts` | Admin (`admin`) | Paginated inbox of all submitted contact messages (newest first)                        |
 
-### Profile & Uploads
+### Profile, Uploads & Public Settings
 
-| Method | Endpoint             | Access        | Description                                                                                               |
-| ------ | -------------------- | ------------- | --------------------------------------------------------------------------------------------------------- |
-| `PUT`  | `/api/users/profile` | Authenticated | Update name, bio, phone, and profileImage URL (operators can also update department, clinic, fee, location, licenseNumber) |
-| `POST` | `/api/upload/avatar` | Authenticated | Upload an avatar image (max 2 MB, image files only) to ImgBB and return the hosted URL                    |
+| Method | Endpoint              | Access        | Description                                                                                                                  |
+| ------ | --------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/api/users/profile`  | Authenticated | Return the currently authenticated user's full profile fields                                                                |
+| `PUT`  | `/api/users/profile`  | Authenticated | Update name, bio, phone, and profileImage URL (operators can also update department, clinic, fee, location, licenseNumber)   |
+| `POST` | `/api/upload/avatar`  | Authenticated | Upload an avatar image (max 2 MB, image files only) to ImgBB and return the hosted URL                                       |
+| `POST` | `/api/upload/license` | Public        | Upload a doctor medical license image or PDF (max 2 MB) during registration; stored privately for admin verification review  |
+| `GET`  | `/api/settings/public` | Public       | Return configured public site settings (office address/phone/email, support hotline, bKash/Nagad/Rocket numbers, social links, advisors, partners — unset fields omitted) |
 
-### Patient Appointments, Booking & SSLCommerz Payments
+### Patient Appointments, Booking & Payments
 
-| Method  | Endpoint                        | Access              | Description                                                                                                                          |
-| ------- | ------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `POST`  | `/api/appointments`             | Patient (`patient`) | Atomically reserve a verified doctor's slot and create a `Pending` / `Unpaid` appointment (`409` if slot is already booked)          |
-| `GET`   | `/api/appointments/mine`        | Patient (`patient`) | Paginated list of the logged-in patient's own appointments (`{ data, pagination }`, newest first) with public doctor details; supports `?status=upcoming|completed|cancelled`, `?page=`, `?pageSize=` |
-| `GET`   | `/api/appointments/:id`         | Authenticated       | Read one appointment's live status and doctor details (owner patient, assigned doctor, or admin only)                                |
-| `PATCH` | `/api/appointments/:id/cancel`  | Patient (`patient`) | Cancel own `Pending` or `Confirmed` appointment and release its slot (`403` for another user's appointment, `400` if Completed/Cancelled) |
-| `GET`   | `/api/payments/mine`            | Patient (`patient`) | List the logged-in patient's own payment transactions (newest first) with amount, method, transaction ID, status, and date           |
-| `GET`   | `/api/payments/:appointmentId/invoice` | Patient (`patient`) | Generate and download a real PDF invoice (`pdf-lib`) for the patient's own `Paid` appointment (`403` for another patient's appointment, `400` if unpaid) |
-| `POST`  | `/api/payments/initiate`        | Patient (`patient`) | Start a Stripe test-mode or SSLCommerz sandbox Checkout session (`gateway`: `"stripe"` default or `"sslcommerz"`), reuse stable `transactionId` across retries, and return `gatewayUrl` (`409 BOOKING_NOT_PAYABLE` if already Paid/Cancelled/Completed) |
-| `POST`  | `/api/payments/success`         | SSLCommerz Gateway  | Validates payment with SSLCommerz Validation API, sets appointment `Confirmed` + `Paid`, creates `Transaction`, redirects to client  |
-| `POST`  | `/api/payments/fail`            | SSLCommerz Gateway  | Marks appointment `paymentStatus: Failed` (keeps `Pending`), releases slot, creates no Transaction, redirects to client              |
-| `POST`  | `/api/payments/cancel`          | SSLCommerz Gateway  | Marks appointment `paymentStatus: Cancelled` (keeps `Pending`), releases slot, creates no Transaction, redirects to client           |
-| `POST`  | `/api/payments/ipn`             | SSLCommerz IPN      | Idempotent server-to-server validation callback — validates via SSLCommerz API and confirms payment once (no-op if already Paid)     |
-| `POST`  | `/api/payments/stripe-webhook`  | Stripe Webhook      | Raw-body HMAC-verified webhook (`STRIPE_WEBHOOK_SECRET`); on `checkout.session.completed` marks appointment `Confirmed` + `Paid` and upserts `Transaction` (`method: "stripe"`) idempotently |
+| Method  | Endpoint                               | Access                   | Description                                                                                                                                                |
+| ------- | -------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST`  | `/api/appointments`                    | Patient (`patient`)      | Atomically reserve a verified doctor's slot and create a `Pending` / `Unpaid` appointment with 30-minute hold (`409` if slot is already booked)            |
+| `GET`   | `/api/appointments/mine`               | Patient (`patient`)      | Paginated list of the logged-in patient's appointments (`{ data, pagination }`, newest first) including `attendance` and doctor details; supports `?status=upcoming\|in-progress\|completed\|cancelled`, `?page=`, `?pageSize=` |
+| `GET`   | `/api/appointments/:id`                | Authenticated            | Read one appointment's live status, attendance, and doctor details (owner patient, assigned doctor, or admin only)                                         |
+| `GET`   | `/api/appointments/:id/notes-pdf`      | Authenticated            | Download a consultation notes & prescription PDF (`pdf-lib`); accessible ONLY by the appointment's patient, assigned doctor, or admin (`403` otherwise)    |
+| `PATCH` | `/api/appointments/:id/cancel`         | Patient (`patient`)      | Cancel own `Pending` or `Confirmed` appointment and release its slot (`403` for another user's appointment, `400` if Completed/Cancelled)                  |
+| `GET`   | `/api/payments/mine`                   | Patient (`patient`)      | List the logged-in patient's payment transactions (newest first) with amount, gateway/method, TrxID/transaction ID, sender number, status, and date        |
+| `GET`   | `/api/payments/:appointmentId/invoice` | Patient (`patient`)      | Generate and download a real PDF invoice (`pdf-lib`) for the patient's own `Paid` appointment (`403` for another patient's appointment, `400` if unpaid)   |
+| `POST`  | `/api/payments/initiate`               | Patient (`patient`)      | Start a Stripe Checkout session (`gateway`: `"stripe"` default), reuse stable `transactionId` across retries, and return `gatewayUrl` (`409 BOOKING_NOT_PAYABLE` if already Paid/Cancelled/Completed) |
+| `POST`  | `/api/payments/mfs/initiate`           | Patient (`patient`)      | Mobile Banking demo payment (`bkash`, `nagad`, or `rocket`): submit TrxID + 11-digit sender number (`01XXXXXXXXX`) to record a `Paid` transaction and mark the appointment `Paid` + `Confirmed` |
+| `POST`  | `/api/payments/mfs/:transactionId/verify` | Admin / Operator      | Verify (`approve`) or `reject` (with required reason) pending MFS transactions                                                                             |
+| `POST`  | `/api/payments/stripe-webhook`         | Stripe Webhook           | Raw-body HMAC-verified webhook (`STRIPE_WEBHOOK_SECRET`); on `checkout.session.completed` marks appointment `Confirmed` + `Paid` and upserts `Transaction` (`method: "stripe"`) idempotently |
+| `POST`  | `/api/payments/success`                | Legacy Callback          | SSLCommerz success callback *(kept for compatibility, not in active use)*                                                                                  |
+| `POST`  | `/api/payments/fail`                   | Legacy Callback          | SSLCommerz fail callback *(kept for compatibility, not in active use)*                                                                                     |
+| `POST`  | `/api/payments/cancel`                 | Legacy Callback          | SSLCommerz cancel callback *(kept for compatibility, not in active use)*                                                                                   |
+| `POST`  | `/api/payments/ipn`                    | Legacy Callback          | SSLCommerz IPN callback *(kept for compatibility, not in active use)*                                                                                      |
 
-## Atomic Double-Booking Prevention & SSLCommerz Sandbox Setup
+## Atomic Double-Booking Prevention & Payment Setup
 
 - **Atomic Slot Guard:** `POST /api/appointments` atomically claims the slot via `Slot.findOneAndUpdate({ _id, doctor, isBooked: false }, { $set: { isBooked: true } })`, and the `Appointment` collection enforces a **partial unique index** on `{ doctor: 1, date: 1, slot: 1 }` where `status: "Confirmed"`. Even under concurrent requests, a second booking for the same slot is rejected with `409 Conflict`.
-- **SSLCommerz Sandbox Flow:** Configure `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SERVER_URL`, and `CLIENT_URL` in your local `.env` (never commit secrets). Callbacks never trust gateway POST payloads alone — every confirmation validates `val_id` against the SSLCommerz Validation API before marking an appointment `Confirmed` + `Paid` and recording the `Transaction`.
-
-## Stripe Test Mode Setup
-
-SafeCare supports **Stripe Checkout (test mode only)** alongside SSLCommerz so patients can choose their preferred payment gateway at checkout:
-
-1. **Configure Test Keys:** Add your Stripe **test mode** keys to `safecare-server/.env` (never commit `.env` and never use live keys):
-   - `STRIPE_SECRET_KEY` — Stripe test secret key (`sk_test_...`)
-   - `STRIPE_WEBHOOK_SECRET` — Stripe webhook signing secret (`whsec_...`)
-   - Optionally add `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` (`pk_test_...`) to `safecare-client/.env.local`.
-2. **Forward Webhooks Locally (Stripe CLI):**
-
-   ```bash
-   stripe listen --forward-to http://localhost:5000/api/payments/stripe-webhook
-   ```
-
-   Copy the printed `whsec_...` signing secret into `STRIPE_WEBHOOK_SECRET` in `safecare-server/.env` and restart the server.
-3. **Test Card:** On the Stripe Checkout page, pay with test card `4242 4242 4242 4242`, any future expiry date (e.g. `12/30`), and any 3-digit CVC (e.g. `424`).
-4. **Production (Vercel):** Add `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` in Vercel Environment Variables and register `https://safecare-server.vercel.app/api/payments/stripe-webhook` for `checkout.session.completed` in the Stripe Test Dashboard.
+- **Stripe Test Mode Flow:**
+  1. Configure `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` in `safecare-server/.env` (never commit `.env` and never use live keys).
+  2. Forward webhooks locally with `stripe listen --forward-to http://localhost:5000/api/payments/stripe-webhook` or register `https://safecare-server.vercel.app/api/payments/stripe-webhook` for `checkout.session.completed` in the Stripe Test Dashboard.
+  3. On Stripe Checkout, complete payment using Stripe test card `4242 4242 4242 4242` with any future expiry date and 3-digit CVC.
+- **Mobile Banking Demo Flow (bKash, Nagad, Rocket):**
+  - No external merchant API keys or third-party gateway calls are required.
+  - Patients select **Mobile Banking** → choose **bKash**, **Nagad**, or **Rocket**, enter a Transaction ID (TrxID) and 11-digit Bangladeshi sender number (`01XXXXXXXXX`), and confirm via `POST /api/payments/mfs/initiate`.
+  - The server records a `Paid` transaction with `gateway`, `mfsTransactionId`, and `mfsSenderNumber`, and marks the appointment `Paid` + `Confirmed`. Receiving numbers can optionally be configured by admins in `PUT /api/admin/settings` (`bkashNumber`, `nagadNumber`, `rocketNumber`).
 
 ### Operator (Doctor) Slots, Appointments, Prescriptions & Analytics
 
@@ -202,10 +197,11 @@ SafeCare supports **Stripe Checkout (test mode only)** alongside SSLCommerz so p
 | `POST`   | `/api/slots`                          | Operator (`operator`) | Create a slot (`date`, `startTime`, `endTime`, `fee`, `mode`); validates future date, `endTime > startTime`, positive fee, and rejects overlapping slots on the same date (`400`) |
 | `PATCH`  | `/api/slots/:id`                      | Operator (`operator`) | Edit an unbooked slot owned by the doctor (`403` if another doctor's slot, `400` if booked or overlapping)                           |
 | `DELETE` | `/api/slots/:id`                      | Operator (`operator`) | Delete an unbooked slot owned by the doctor (`403` if another doctor's slot, `400` if booked)                                        |
-| `GET`    | `/api/appointments/doctor`            | Operator (`operator`) | Paginated list of the logged-in doctor's incoming appointments (`{ data, pagination }`) with patient name, phone, and saved prescription; supports `?status=`, `?date=`, `?page=`, `?pageSize=` |
-| `PATCH`  | `/api/appointments/:id/status`        | Operator (`operator`) | Update own appointment status to `Confirmed` (requires `paymentStatus === "Paid"`, returns `400` otherwise) or `Completed` (`403` if not owner, `400` if already `Cancelled`) |
-| `POST`   | `/api/appointments/:id/prescription`  | Operator (`operator`) | Create a digital prescription (`medicines[]`, optional `advice`) for own `Completed` appointment (`400` if not Completed)            |
-| `GET`    | `/api/analytics/operator` (or `/api/operator/analytics`) | Operator (`operator`) | MongoDB aggregation over the doctor's appointments: total & per-status counts (`Pending`, `Confirmed`, `Completed`, `Cancelled`), total & monthly Paid+Completed revenue, distinct patients, average rating, daily & monthly breakdowns |
+| `GET`    | `/api/appointments/doctor`            | Operator (`operator`) | Paginated list of the logged-in doctor's incoming appointments (`{ data, pagination }`) with patient name, phone, `attendance`, and saved prescription; supports `?status=`, `?date=`, `?page=`, `?pageSize=` |
+| `PATCH`  | `/api/appointments/:id/status`        | Operator / Admin      | Strict appointment workflow transitions: `Pending` → `Confirmed` (requires `paymentStatus === "Paid"`), `Confirmed` → `In-Progress`, `In-Progress` → `Completed`, or active → `Cancelled` (`400` on invalid transition, `403` if not owner/admin) |
+| `PATCH`  | `/api/appointments/:id/attendance`    | Operator (`operator`) | Mark patient attendance (`Present` or `Absent`) for the doctor's own appointment (`403` if not assigned doctor) |
+| `POST`   | `/api/appointments/:id/prescription`  | Operator (`operator`) | Create a digital prescription (`medicines[]`, optional `advice`) for own `Completed` appointment (`400` if not Completed) |
+| `GET`    | `/api/analytics/operator` (or `/api/operator/analytics`) | Operator (`operator`) | MongoDB aggregation over the doctor's appointments: total & per-status counts (`Pending`, `Confirmed`, `In-Progress`, `Completed`, `Cancelled`), total & monthly paid revenue, distinct patients, average rating, and 30-day breakdown |
 
 ### Admin Platform Management
 
@@ -214,12 +210,14 @@ All admin endpoints require `authenticate` + `requireRole("admin")` (missing tok
 | Method  | Endpoint                        | Access          | Description                                                                                                                            |
 | ------- | ------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET`   | `/api/admin/analytics`          | Admin (`admin`) | Global MongoDB aggregation: total users & breakdown by role, verified doctors, pending verifications, total/active appointments, Paid+Completed revenue, and top 5 specialties |
-| `GET`   | `/api/admin/doctors/pending`    | Admin (`admin`) | Paginated unverified, non-suspended operators awaiting verification (`{ data, pagination }`, newest first); supports `?search=`, `?page=`, `?pageSize=` |
+| `GET`   | `/api/admin/doctors/pending`    | Admin (`admin`) | Paginated unverified, non-suspended operators awaiting verification (`{ data, pagination }`, newest first) including private `licenseDocumentUrl`; supports `?search=`, `?page=`, `?pageSize=` |
 | `PATCH` | `/api/admin/doctors/:id/verify` | Admin (`admin`) | Approve (`verified: true`) or reject (`verified: false`, optional `reason`) an operator account (`400` if target is not an operator)   |
 | `GET`   | `/api/admin/users`              | Admin (`admin`) | Paginated list of all users (`{ data, pagination }`, newest first, passwords excluded) with `?role=`, `?search=`, `?page=`, `?pageSize=` |
 | `PATCH` | `/api/admin/users/:id/role`     | Admin (`admin`) | Update a user's role (`patient`, `operator`, or `admin`); admins cannot change their own role (`400`)                                  |
 | `PATCH` | `/api/admin/users/:id/suspend`  | Admin (`admin`) | Suspend or reactivate a user (`suspended: boolean`); admins cannot suspend themselves (`400`). Suspended users receive `403` on login and API calls |
-| `GET`   | `/api/admin/transactions`       | Admin (`admin`) | Paginated platform-wide payment audit log with patient name, amount, method, transaction ID, status, and date; supports `?status=`     |
+| `GET`   | `/api/admin/transactions`       | Admin (`admin`) | Paginated platform-wide payment audit log with patient name, amount, gateway (`stripe`, `bkash`, `nagad`, `rocket`), TrxID, sender number, status, and date; supports `?status=`, `?gateway=stripe\|mobile\|bkash\|nagad\|rocket` |
+| `GET`   | `/api/admin/settings`           | Admin (`admin`) | Read site configuration (office contact info, support hotline, Mobile Banking numbers, social links, advisors, partners)                |
+| `PUT`   | `/api/admin/settings`           | Admin (`admin`) | Update site configuration (`officeAddress`, `officePhone`, `supportPhone`, `officeEmail`, `bkashNumber`, `nagadNumber`, `rocketNumber`, `xUrl`, `facebookUrl`, `linkedinUrl`, `youtubeUrl`, `advisors`, `partnerCenters`) |
 | `GET`   | `/api/admin/contacts`           | Admin (`admin`) | Paginated list of contact form submissions (`name`, `email`, `subject`, `message`, `createdAt`)                                       |
 
 ### AI Health Assistant (Gemini)
@@ -245,11 +243,12 @@ All admin endpoints require `authenticate` + `requireRole("admin")` (missing tok
 
 ## Data Models
 
-- **User:** Supports `patient`, `operator`, and `admin` roles with bcrypt-hashed passwords, profile info (`phone`, `bio`, `profileImage`), and operator specialist fields (`department`, `clinic`, `consultationFee`, `location`, `licenseNumber`, `isVerified`). Doctor ratings are never stored statically on `User`; they are aggregated dynamically from `Review`.
+- **User:** Supports `patient`, `operator`, and `admin` roles with bcrypt-hashed passwords, profile info (`phone`, `bio`, `profileImage`), and operator specialist fields (`department`, `clinic`, `consultationFee`, `location`, `licenseNumber`, admin-only `licenseDocumentUrl`, `isVerified`). Doctor ratings are never stored statically on `User`; they are aggregated dynamically from `Review`.
 - **Review:** References `patient`, `doctor` (`User`), and `appointment` (`Appointment`), storing integer `rating` (1–5), `feedback`, and `createdAt` with a unique index on `{ patient, appointment }`.
 - **ContactMessage:** Stores public support messages (`name`, `email`, `subject`, `message`, `createdAt`) viewable by admins at `GET /api/admin/contacts`.
-- **Appointment:** References `patient`, `doctor` (`User`), and optional `slot` (`Slot`), scheduled `date`, `slotTime`, `status` (`Pending`, `Confirmed`, `Completed`, `Cancelled`), `paymentStatus` (`Paid`, `Unpaid`), optional `transactionId`, and `consultationFee` (Taka).
-- **Transaction:** References `patient` (`User`) and optional `appointment` (`Appointment`), storing `amount` (Taka), `method`, unique `transactionId`, `status` (`Paid`, `Unpaid`, `Failed`), and `createdAt`.
+- **Appointment:** References `patient`, `doctor` (`User`), and optional `slot` (`Slot`), scheduled `date`, `slotTime`, `status` (`Pending`, `Confirmed`, `In-Progress`, `Completed`, `Cancelled`), `attendance` (`Not Marked`, `Present`, `Absent`), `paymentStatus` (`Paid`, `Unpaid`, `Failed`, `Cancelled`), optional `meetingLink`, `transactionId`, and `consultationFee` (Taka).
+- **Transaction:** References `patient` (`User`) and optional `appointment` (`Appointment`), storing `amount` (Taka), `method`, `gateway` (`stripe`, `bkash`, `nagad`, `rocket`), unique `transactionId`, optional `mfsTransactionId` & `mfsSenderNumber`, `status` (`Paid`, `Unpaid`, `Failed`, `Pending Verification`, `Rejected`), and `createdAt`.
+- **SiteSettings:** Stores singleton platform settings (`officeAddress`, `officePhone`, `supportPhone`, `officeEmail`, `bkashNumber`, `nagadNumber`, `rocketNumber`, social links, optional `advisors`, `partnerCenters`).
 - **Slot:** References `doctor` (`User`), `date`, `startTime`, `endTime`, positive `fee` (Taka), `mode` (`In-Person` | `Online`), `isBooked`, and `createdAt`. Same-doctor overlapping time ranges on the same date are rejected, and booked slots cannot be edited or deleted.
 - **Prescription:** References `appointment`, `doctor`, and `patient`, storing `medicines` (`[{ name, dosage, duration }]`, at least one required), optional `advice`, and `createdAt`.
 
