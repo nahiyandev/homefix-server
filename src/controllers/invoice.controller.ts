@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import type { Response } from "express";
 import mongoose from "mongoose";
 import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont } from "pdf-lib";
@@ -91,6 +93,25 @@ const hexRgb = (hex: string) => {
   const g = parseInt(clean.slice(2, 4), 16) / 255;
   const b = parseInt(clean.slice(4, 6), 16) / 255;
   return rgb(r, g, b);
+};
+
+const loadInvoiceLogoBytes = (): Buffer | null => {
+  const candidates = [
+    path.resolve(process.cwd(), "assets", "safecare-logo-white.png"),
+    path.resolve(__dirname, "../../assets/safecare-logo-white.png"),
+  ];
+
+  for (const filePath of candidates) {
+    try {
+      if (fs.existsSync(filePath)) {
+        return fs.readFileSync(filePath);
+      }
+    } catch {
+      // Try next candidate path or fall back cleanly without logo
+    }
+  }
+
+  return null;
 };
 
 export const downloadPaymentInvoice = async (
@@ -268,13 +289,35 @@ export const downloadPaymentInvoice = async (
       color: colorTeal,
     });
 
-    drawTextTop("SafeCare", 48, 28, {
+    let brandTextX = 48;
+    const logoBytes = loadInvoiceLogoBytes();
+    if (logoBytes) {
+      try {
+        const logoImage = await pdfDoc.embedPng(logoBytes);
+        const logoSize = 36;
+        page.drawImage(logoImage, {
+          x: 48,
+          y: pageHeight - 33 - logoSize,
+          width: logoSize,
+          height: logoSize,
+        });
+        brandTextX = 94;
+      } catch (logoError) {
+        // Fallback: generate invoice without logo instead of failing with 500
+        console.warn(
+          "[SafeCare Invoice] Could not embed header logo:",
+          logoError instanceof Error ? logoError.message : String(logoError)
+        );
+      }
+    }
+
+    drawTextTop("SafeCare", brandTextX, 28, {
       font: fontBold,
       size: 24,
       color: colorWhite,
     });
 
-    drawTextTop("Telehealth & Specialist Care Booking Platform", 48, 60, {
+    drawTextTop("Telehealth & Specialist Care Booking Platform", brandTextX, 60, {
       font: fontRegular,
       size: 10,
       color: colorMint,
