@@ -1,14 +1,36 @@
 import mongoose, { type Document, type Model, Schema } from "mongoose";
 
+export interface IAdvisorItem {
+  name: string;
+  title: string;
+  imageUrl?: string;
+}
+
 export interface ISiteSettings extends Document {
   key: string;
   officeAddress?: string;
   officePhone?: string;
+  supportPhone?: string;
   officeEmail?: string;
   bkashNumber?: string;
   nagadNumber?: string;
+  xUrl?: string;
+  facebookUrl?: string;
+  linkedinUrl?: string;
+  youtubeUrl?: string;
+  advisors?: IAdvisorItem[];
+  partnerCenters?: string[];
   updatedAt: Date;
 }
+
+const advisorSchema = new Schema<IAdvisorItem>(
+  {
+    name: { type: String, required: true, trim: true },
+    title: { type: String, required: true, trim: true },
+    imageUrl: { type: String, trim: true, default: undefined },
+  },
+  { _id: false }
+);
 
 const siteSettingsSchema = new Schema<ISiteSettings>(
   {
@@ -28,6 +50,11 @@ const siteSettingsSchema = new Schema<ISiteSettings>(
       trim: true,
       default: undefined,
     },
+    supportPhone: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
     officeEmail: {
       type: String,
       trim: true,
@@ -42,6 +69,34 @@ const siteSettingsSchema = new Schema<ISiteSettings>(
       type: String,
       trim: true,
       default: undefined,
+    },
+    xUrl: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
+    facebookUrl: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
+    linkedinUrl: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
+    youtubeUrl: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
+    advisors: {
+      type: [advisorSchema],
+      default: [],
+    },
+    partnerCenters: {
+      type: [String],
+      default: [],
     },
     updatedAt: {
       type: Date,

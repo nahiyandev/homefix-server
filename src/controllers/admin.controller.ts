@@ -136,7 +136,7 @@ export const getAdminAnalytics = async (
         },
       ]),
       Appointment.countDocuments({
-        status: "Pending",
+        status: { $ne: "Cancelled" },
         paymentStatus: { $ne: "Paid" },
       }),
       User.aggregate<{ department: string; doctorCount: number }>([

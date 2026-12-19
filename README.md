@@ -138,7 +138,7 @@ This repository deploys to Vercel via its serverless Express adapter (`api/index
 | Method | Endpoint              | Access              | Description                                                                                                                   |
 | ------ | --------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `POST` | `/api/reviews`        | Patient (`patient`) | Submit a rating (1–5) and feedback for the patient's own `Completed` appointment (`403` otherwise, `409` on duplicate review) |
-| `GET`  | `/api/reviews/public` | Public              | Latest verified patient reviews with reviewer name, specialist name, department, rating, and feedback                         |
+| `GET`  | `/api/reviews/public` | Public              | Paginated latest verified patient reviews (`?page=`, `?pageSize=`, `{ data, reviews, pagination }`) with reviewer name, specialist name, department, rating, and feedback |
 
 ### Contact Messages
 
@@ -163,8 +163,8 @@ This repository deploys to Vercel via its serverless Express adapter (`api/index
 | `GET`   | `/api/appointments/:id`         | Authenticated       | Read one appointment's live status and doctor details (owner patient, assigned doctor, or admin only)                                |
 | `PATCH` | `/api/appointments/:id/cancel`  | Patient (`patient`) | Cancel own `Pending` or `Confirmed` appointment and release its slot (`403` for another user's appointment, `400` if Completed/Cancelled) |
 | `GET`   | `/api/payments/mine`            | Patient (`patient`) | List the logged-in patient's own payment transactions (newest first) with amount, method, transaction ID, status, and date           |
-| `GET`   | `/api/payments/:appointmentId/invoice` | Patient (`patient`) | Generate and download a real PDF invoice (`pdfkit`) for the patient's own `Paid` appointment (`403` for another patient's appointment, `400` if unpaid) |
-| `POST`  | `/api/payments/initiate`        | Patient (`patient`) | Start an SSLCommerz sandbox or Stripe test-mode Checkout session (`gateway`: `"sslcommerz"` default or `"stripe"`), reuse stable `transactionId` across retries, and return `gatewayUrl` (`409 BOOKING_NOT_PAYABLE` if already Paid/Cancelled/Completed) |
+| `GET`   | `/api/payments/:appointmentId/invoice` | Patient (`patient`) | Generate and download a real PDF invoice (`pdf-lib`) for the patient's own `Paid` appointment (`403` for another patient's appointment, `400` if unpaid) |
+| `POST`  | `/api/payments/initiate`        | Patient (`patient`) | Start a Stripe test-mode or SSLCommerz sandbox Checkout session (`gateway`: `"stripe"` default or `"sslcommerz"`), reuse stable `transactionId` across retries, and return `gatewayUrl` (`409 BOOKING_NOT_PAYABLE` if already Paid/Cancelled/Completed) |
 | `POST`  | `/api/payments/success`         | SSLCommerz Gateway  | Validates payment with SSLCommerz Validation API, sets appointment `Confirmed` + `Paid`, creates `Transaction`, redirects to client  |
 | `POST`  | `/api/payments/fail`            | SSLCommerz Gateway  | Marks appointment `paymentStatus: Failed` (keeps `Pending`), releases slot, creates no Transaction, redirects to client              |
 | `POST`  | `/api/payments/cancel`          | SSLCommerz Gateway  | Marks appointment `paymentStatus: Cancelled` (keeps `Pending`), releases slot, creates no Transaction, redirects to client           |

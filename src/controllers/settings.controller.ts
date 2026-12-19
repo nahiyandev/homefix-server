@@ -1,24 +1,47 @@
 import type { Request, Response } from "express";
-import { SiteSettings } from "../models/settings.model";
+import { SiteSettings, type IAdvisorItem } from "../models/settings.model";
 import { validateAllowedBody } from "../utils/field-guard";
 import { sendError } from "../utils/http-error";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const BD_MFS_NUMBER_REGEX = /^01[3-9]\d{8}$/;
 
+const isValidHttpUrl = (value: string): boolean => {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+
 const formatSettings = (doc?: {
   officeAddress?: string;
   officePhone?: string;
+  supportPhone?: string;
   officeEmail?: string;
   bkashNumber?: string;
   nagadNumber?: string;
+  xUrl?: string;
+  facebookUrl?: string;
+  linkedinUrl?: string;
+  youtubeUrl?: string;
+  advisors?: IAdvisorItem[];
+  partnerCenters?: string[];
   updatedAt?: Date;
 } | null) => ({
   officeAddress: doc?.officeAddress || "",
   officePhone: doc?.officePhone || "",
+  supportPhone: doc?.supportPhone || "",
   officeEmail: doc?.officeEmail || "",
   bkashNumber: doc?.bkashNumber || "",
   nagadNumber: doc?.nagadNumber || "",
+  xUrl: doc?.xUrl || "",
+  facebookUrl: doc?.facebookUrl || "",
+  linkedinUrl: doc?.linkedinUrl || "",
+  youtubeUrl: doc?.youtubeUrl || "",
+  advisors: Array.isArray(doc?.advisors) ? doc.advisors : [],
+  partnerCenters: Array.isArray(doc?.partnerCenters) ? doc.partnerCenters : [],
   ...(doc?.updatedAt ? { updatedAt: doc.updatedAt } : {}),
 });
 
@@ -28,6 +51,15 @@ export const getPublicSettings = async (
 ): Promise<void> => {
   try {
     const doc = await SiteSettings.findOne({ key: "default" }).lean();
+    const advisors = Array.isArray(doc?.advisors)
+      ? doc.advisors.filter(
+          (item) => item && item.name?.trim() && item.title?.trim()
+        )
+      : [];
+    const partnerCenters = Array.isArray(doc?.partnerCenters)
+      ? doc.partnerCenters.map((p) => p.trim()).filter(Boolean)
+      : [];
+
     res.status(200).json({
       status: "ok",
       settings: {
@@ -35,11 +67,18 @@ export const getPublicSettings = async (
         ...(doc?.nagadNumber ? { nagadNumber: doc.nagadNumber } : {}),
         ...(doc?.officeAddress ? { officeAddress: doc.officeAddress } : {}),
         ...(doc?.officePhone ? { officePhone: doc.officePhone } : {}),
+        ...(doc?.supportPhone ? { supportPhone: doc.supportPhone } : {}),
         ...(doc?.officeEmail ? { officeEmail: doc.officeEmail } : {}),
+        ...(doc?.xUrl ? { xUrl: doc.xUrl } : {}),
+        ...(doc?.facebookUrl ? { facebookUrl: doc.facebookUrl } : {}),
+        ...(doc?.linkedinUrl ? { linkedinUrl: doc.linkedinUrl } : {}),
+        ...(doc?.youtubeUrl ? { youtubeUrl: doc.youtubeUrl } : {}),
+        ...(advisors.length > 0 ? { advisors } : {}),
+        ...(partnerCenters.length > 0 ? { partnerCenters } : {}),
       },
     });
   } catch {
-    sendError(res, 500, "Failed to load payment settings.");
+    sendError(res, 500, "Failed to load site settings.");
   }
 };
 
@@ -65,9 +104,16 @@ export const updateAdminSettings = async (
   const guard = validateAllowedBody(req.body, [
     "officeAddress",
     "officePhone",
+    "supportPhone",
     "officeEmail",
     "bkashNumber",
     "nagadNumber",
+    "xUrl",
+    "facebookUrl",
+    "linkedinUrl",
+    "youtubeUrl",
+    "advisors",
+    "partnerCenters",
   ]);
   if (!guard.ok) {
     sendError(res, 403, guard.message);
@@ -96,6 +142,16 @@ export const updateAdminSettings = async (
     const trimmed = body.officePhone.trim();
     if (trimmed) setFields.officePhone = trimmed;
     else unsetFields.officePhone = 1;
+  }
+
+  if (body.supportPhone !== undefined) {
+    if (typeof body.supportPhone !== "string") {
+      sendError(res, 400, "Support phone must be a string.");
+      return;
+    }
+    const trimmed = body.supportPhone.trim();
+    if (trimmed) setFields.supportPhone = trimmed;
+    else unsetFields.supportPhone = 1;
   }
 
   if (body.officeEmail !== undefined) {
@@ -155,6 +211,91 @@ export const updateAdminSettings = async (
     } else {
       unsetFields.nagadNumber = 1;
     }
+  }
+
+  const socialFields: Array<{ key: "xUrl" | "facebookUrl" | "linkedinUrl" | "youtubeUrl"; label: string }> = [
+    { key: "xUrl", label: "X (Twitter) URL" },
+    { key: "facebookUrl", label: "Facebook URL" },
+    { key: "linkedinUrl", label: "LinkedIn URL" },
+    { key: "youtubeUrl", label: "YouTube URL" },
+  ];
+
+  for (const field of socialFields) {
+    const raw = body[field.key];
+    if (raw !== undefined) {
+      if (typeof raw !== "string") {
+        sendError(res, 400, `${field.label} must be a string.`);
+        return;
+      }
+      const trimmed = raw.trim();
+      if (trimmed) {
+        if (!isValidHttpUrl(trimmed)) {
+          sendError(
+            res,
+            400,
+            `${field.label} must be a valid http:// or https:// URL.`
+          );
+          return;
+        }
+        setFields[field.key] = trimmed;
+      } else {
+        unsetFields[field.key] = 1;
+      }
+    }
+  }
+
+  if (body.advisors !== undefined) {
+    if (!Array.isArray(body.advisors)) {
+      sendError(res, 400, "Advisors must be a list.");
+      return;
+    }
+    const cleanedAdvisors: IAdvisorItem[] = [];
+    for (const item of body.advisors) {
+      if (typeof item !== "object" || item === null) {
+        sendError(res, 400, "Each advisor must include name and title.");
+        return;
+      }
+      const rec = item as Record<string, unknown>;
+      const name = typeof rec.name === "string" ? rec.name.trim() : "";
+      const title = typeof rec.title === "string" ? rec.title.trim() : "";
+      const imageUrl =
+        typeof rec.imageUrl === "string" ? rec.imageUrl.trim() : "";
+      if (!name || !title) {
+        sendError(res, 400, "Each advisor must include both name and title.");
+        return;
+      }
+      if (imageUrl && !isValidHttpUrl(imageUrl)) {
+        sendError(
+          res,
+          400,
+          "Advisor imageUrl must be a valid http:// or https:// URL."
+        );
+        return;
+      }
+      cleanedAdvisors.push({
+        name,
+        title,
+        ...(imageUrl ? { imageUrl } : {}),
+      });
+    }
+    setFields.advisors = cleanedAdvisors;
+  }
+
+  if (body.partnerCenters !== undefined) {
+    if (!Array.isArray(body.partnerCenters)) {
+      sendError(res, 400, "Partner medical centers must be a list of names.");
+      return;
+    }
+    const cleanedPartners: string[] = [];
+    for (const item of body.partnerCenters) {
+      if (typeof item !== "string") {
+        sendError(res, 400, "Each partner medical center must be a string.");
+        return;
+      }
+      const trimmed = item.trim();
+      if (trimmed) cleanedPartners.push(trimmed);
+    }
+    setFields.partnerCenters = cleanedPartners;
   }
 
   try {

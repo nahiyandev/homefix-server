@@ -5,6 +5,7 @@ import { Review } from "../models/review.model";
 import { User } from "../models/user.model";
 import type { AuthenticatedRequest } from "../types/auth-request";
 import { validateAllowedBody } from "../utils/field-guard";
+import { buildPaginatedResponse, parsePagination } from "../utils/pagination";
 import { getSingleDoctorRatingStats } from "../utils/ratings";
 import { sendError } from "../utils/http-error";
 
@@ -175,31 +176,50 @@ export const getDoctorReviews = async (
 };
 
 export const getPublicReviews = async (
-  _req: Request,
+  req: Request,
   res: Response
 ): Promise<void> => {
+  const pagination = parsePagination(req.query, {
+    defaultPageSize: 10,
+    maxPageSize: 50,
+  });
+  if (!pagination.ok) {
+    sendError(res, 400, pagination.error.message, "VALIDATION_ERROR");
+    return;
+  }
+
+  const { page, pageSize, skip } = pagination;
+
   try {
-    const reviews = await Review.find({})
-      .sort({ createdAt: -1 })
-      .limit(10)
-      .populate("patient", "name")
-      .populate("doctor", "name department");
+    const [reviews, totalItems] = await Promise.all([
+      Review.find({})
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(pageSize)
+        .populate("patient", "name")
+        .populate("doctor", "name department"),
+      Review.countDocuments({}),
+    ]);
+
+    const items = reviews.map((item) => {
+      const patientObj = item.patient as unknown as PopulatedName | null;
+      const doctorObj = item.doctor as unknown as PopulatedName | null;
+      return {
+        id: String(item._id),
+        patientName: patientObj?.name || "Verified Patient",
+        doctorName: doctorObj?.name || "Verified Specialist",
+        department: doctorObj?.department || "Specialist Care",
+        rating: item.rating,
+        feedback: item.feedback,
+        createdAt: item.createdAt,
+      };
+    });
+
+    const envelope = buildPaginatedResponse(items, page, pageSize, totalItems);
 
     res.status(200).json({
-      status: "ok",
-      reviews: reviews.map((item) => {
-        const patientObj = item.patient as unknown as PopulatedName | null;
-        const doctorObj = item.doctor as unknown as PopulatedName | null;
-        return {
-          id: String(item._id),
-          patientName: patientObj?.name || "Verified Patient",
-          doctorName: doctorObj?.name || "Verified Specialist",
-          department: doctorObj?.department || "Specialist Care",
-          rating: item.rating,
-          feedback: item.feedback,
-          createdAt: item.createdAt,
-        };
-      }),
+      ...envelope,
+      reviews: items,
     });
   } catch {
     sendError(res, 500, "Failed to load patient feedback.");
