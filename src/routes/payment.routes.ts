@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { downloadPaymentInvoice } from "../controllers/invoice.controller";
 import {
+  finalizeStripePayment,
   getMyPayments,
   handlePaymentCancel,
   handlePaymentFail,
@@ -26,6 +27,13 @@ paymentRouter.get(
   authenticate,
   requireRole("patient"),
   downloadPaymentInvoice
+);
+
+paymentRouter.post(
+  "/:appointmentId/finalize",
+  authenticate,
+  requireRole("patient"),
+  finalizeStripePayment
 );
 
 paymentRouter.post(

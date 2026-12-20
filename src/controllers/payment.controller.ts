@@ -34,6 +34,7 @@ import {
   constructStripeWebhookEvent,
   initiateStripeCheckoutSession,
   retrieveStripeCardLast4,
+  retrieveStripeCheckoutSession,
 } from "../services/stripe.service";
 import type { AuthenticatedRequest } from "../types/auth-request";
 import { validateAllowedBody } from "../utils/field-guard";
@@ -395,25 +396,31 @@ export const initiatePayment = async (
 
     const productName = `SafeCare Consultation - ${doctor?.name || "Specialist"}`;
 
-    const { gatewayUrl } =
-      rawGateway === "stripe"
-        ? await initiateStripeCheckoutSession({
-            transactionId: tranId,
-            appointmentId: String(appointment._id),
-            amount: appointment.consultationFee,
-            productName,
-            customerName: req.user.name,
-            customerEmail: req.user.email,
-          })
-        : await initiateSslCommerzSession({
-            transactionId: tranId,
-            appointmentId: String(appointment._id),
-            amount: appointment.consultationFee,
-            productName,
-            customerName: req.user.name,
-            customerEmail: req.user.email,
-            customerPhone: req.user.phone,
-          });
+    let gatewayUrl: string;
+    if (rawGateway === "stripe") {
+      const stripeSession = await initiateStripeCheckoutSession({
+        transactionId: tranId,
+        appointmentId: String(appointment._id),
+        amount: appointment.consultationFee,
+        productName,
+        customerName: req.user.name,
+        customerEmail: req.user.email,
+      });
+      gatewayUrl = stripeSession.gatewayUrl;
+      appointment.stripeSessionId = stripeSession.sessionId;
+      await appointment.save();
+    } else {
+      const sslSession = await initiateSslCommerzSession({
+        transactionId: tranId,
+        appointmentId: String(appointment._id),
+        amount: appointment.consultationFee,
+        productName,
+        customerName: req.user.name,
+        customerEmail: req.user.email,
+        customerPhone: req.user.phone,
+      });
+      gatewayUrl = sslSession.gatewayUrl;
+    }
 
     res.status(200).json({
       status: "ok",
@@ -751,6 +758,186 @@ export const handleStripeWebhook = async (
       return;
     }
     sendError(res, 500, "Failed to process Stripe webhook.");
+  }
+};
+
+export const finalizeStripePayment = async (
+  req: AuthenticatedRequest,
+  res: Response
+): Promise<void> => {
+  if (!req.user) {
+    sendError(res, 401, "Authentication required.");
+    return;
+  }
+
+  const appointmentId =
+    typeof req.params.appointmentId === "string"
+      ? req.params.appointmentId.trim()
+      : "";
+
+  if (!appointmentId || !mongoose.Types.ObjectId.isValid(appointmentId)) {
+    sendError(res, 400, "Please provide a valid appointmentId.", "VALIDATION_ERROR");
+    return;
+  }
+
+  try {
+    const appointment = await Appointment.findById(appointmentId);
+
+    if (!appointment) {
+      sendError(res, 404, "Appointment not found.");
+      return;
+    }
+
+    if (String(appointment.patient) !== String(req.user._id)) {
+      sendError(
+        res,
+        403,
+        "You are not authorized to finalize payment for this appointment.",
+        "FORBIDDEN"
+      );
+      return;
+    }
+
+    // Idempotent: already Paid appointments return immediately without creating duplicates
+    if (appointment.paymentStatus === "Paid") {
+      res.status(200).json({
+        status: "ok",
+        alreadyPaid: true,
+        appointment: {
+          id: String(appointment._id),
+          status: appointment.status,
+          paymentStatus: appointment.paymentStatus,
+          ...(appointment.transactionId
+            ? { transactionId: appointment.transactionId }
+            : {}),
+          ...(appointment.meetingLink
+            ? { meetingLink: appointment.meetingLink }
+            : {}),
+        },
+      });
+      return;
+    }
+
+    if (
+      appointment.status === "Cancelled" ||
+      appointment.status === "Completed"
+    ) {
+      sendError(
+        res,
+        409,
+        `Cannot finalize payment for a ${appointment.status.toLowerCase()} appointment.`,
+        "BOOKING_NOT_PAYABLE"
+      );
+      return;
+    }
+
+    const sessionId =
+      typeof appointment.stripeSessionId === "string"
+        ? appointment.stripeSessionId.trim()
+        : "";
+
+    if (!sessionId) {
+      sendError(res, 409, "Payment not completed yet.", "CONFLICT");
+      return;
+    }
+
+    // Never trust client claims — verify directly with Stripe API
+    let session: Stripe.Checkout.Session;
+    try {
+      session = await retrieveStripeCheckoutSession(sessionId);
+    } catch (stripeError) {
+      const message =
+        stripeError instanceof Error
+          ? stripeError.message
+          : "Unable to verify payment with Stripe.";
+      if (message.includes("No such checkout.session")) {
+        sendError(res, 409, "Payment not completed yet.", "CONFLICT");
+        return;
+      }
+      sendError(res, 502, message, "BAD_GATEWAY");
+      return;
+    }
+
+    if (session.payment_status !== "paid") {
+      sendError(res, 409, "Payment not completed yet.", "CONFLICT");
+      return;
+    }
+
+    const sessionAppointmentId =
+      typeof session.metadata?.appointmentId === "string"
+        ? session.metadata.appointmentId.trim()
+        : "";
+    if (sessionAppointmentId && sessionAppointmentId !== String(appointment._id)) {
+      sendError(
+        res,
+        409,
+        "Stripe session does not match this appointment.",
+        "VALIDATION_ERROR"
+      );
+      return;
+    }
+
+    const tranId =
+      (typeof session.metadata?.transactionId === "string"
+        ? session.metadata.transactionId.trim()
+        : "") ||
+      (typeof session.client_reference_id === "string"
+        ? session.client_reference_id.trim()
+        : "") ||
+      appointment.transactionId ||
+      "";
+
+    const paidAmount =
+      typeof session.amount_total === "number" && session.amount_total > 0
+        ? session.amount_total / 100
+        : appointment.consultationFee;
+
+    if (paidAmount + 0.01 < appointment.consultationFee) {
+      sendError(
+        res,
+        409,
+        "Payment not completed yet.",
+        "CONFLICT"
+      );
+      return;
+    }
+
+    const cardLast4 = await retrieveStripeCardLast4(session.payment_intent);
+
+    await finalizeSuccessfulPayment(
+      appointment,
+      tranId,
+      paidAmount,
+      "stripe",
+      cardLast4
+    );
+
+    res.status(200).json({
+      status: "ok",
+      alreadyPaid: false,
+      appointment: {
+        id: String(appointment._id),
+        status: appointment.status,
+        paymentStatus: appointment.paymentStatus,
+        ...(appointment.transactionId
+          ? { transactionId: appointment.transactionId }
+          : {}),
+        ...(appointment.meetingLink
+          ? { meetingLink: appointment.meetingLink }
+          : {}),
+      },
+    });
+  } catch (error) {
+    if (isDuplicateKeyError(error)) {
+      sendError(
+        res,
+        409,
+        "This slot is already confirmed for another booking.",
+        "SLOT_ALREADY_BOOKED"
+      );
+      return;
+    }
+    sendError(res, 500, "Failed to finalize Stripe payment.");
   }
 };
 

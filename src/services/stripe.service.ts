@@ -71,7 +71,7 @@ export const initiateStripeCheckoutSession = async (
       appointmentId: params.appointmentId,
       transactionId: params.transactionId,
     },
-    success_url: `${env.clientUrl}/payment/success?appointmentId=${encodeURIComponent(params.appointmentId)}&session_id={CHECKOUT_SESSION_ID}`,
+    success_url: `${env.clientUrl}/payment/success?appointmentId=${encodeURIComponent(params.appointmentId)}&gateway=stripe&session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${env.clientUrl}/payment/cancel?appointmentId=${encodeURIComponent(params.appointmentId)}`,
   });
 
@@ -83,6 +83,17 @@ export const initiateStripeCheckoutSession = async (
     gatewayUrl: session.url,
     sessionId: session.id,
   };
+};
+
+export const retrieveStripeCheckoutSession = async (
+  sessionId: string
+): Promise<Stripe.Checkout.Session> => {
+  const trimmed = sessionId.trim();
+  if (!trimmed) {
+    throw new Error("Stripe Checkout session ID is required.");
+  }
+  const stripe = getStripeClient();
+  return stripe.checkout.sessions.retrieve(trimmed);
 };
 
 export const constructStripeWebhookEvent = (

@@ -43,6 +43,7 @@ export interface IAppointment extends Document {
   attendance: AttendanceStatus;
   paymentStatus: AppointmentPaymentStatus;
   transactionId?: string;
+  stripeSessionId?: string;
   consultationFee: number;
   holdExpiresAt?: Date;
   reminderSentAt?: Date;
@@ -116,6 +117,11 @@ const appointmentSchema = new Schema<IAppointment>(
       default: "Unpaid",
     },
     transactionId: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
+    stripeSessionId: {
       type: String,
       trim: true,
       default: undefined,
