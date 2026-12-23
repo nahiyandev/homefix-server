@@ -121,11 +121,11 @@ const buildRatingLookupStages = () => [
   {
     $lookup: {
       from: "reviews",
-      let: { ProviderId: "$_id" },
+      let: { providerId: "$_id" },
       pipeline: [
         {
           $match: {
-            $expr: { $eq: ["$Provider", "$$ProviderId"] },
+            $expr: { $eq: ["$Provider", "$$providerId"] },
             $or: [
               { moderationStatus: "approved" },
               { moderationStatus: { $exists: false } },
