@@ -8,7 +8,7 @@ import {
   generateHealthGuidance,
   type ChatHistoryItem,
 } from "../services/gemini.service";
-import { getDoctorRatingStatsMap } from "../utils/ratings";
+import { getProviderRatingStatsMap } from "../utils/ratings";
 import { sendError } from "../utils/http-error";
 
 const escapeRegex = (value: string): string => {
@@ -95,18 +95,18 @@ export const getAiSpecialists = async (
 
     const docs = await User.find(filter).sort({ name: 1 }).limit(6);
 
-    const ratingMap = await getDoctorRatingStatsMap(
+    const ratingMap = await getProviderRatingStatsMap(
       docs.map((d) => d._id as mongoose.Types.ObjectId)
     );
 
     const formatted = docs
-      .map((doc) => doc.toPublicDoctor(ratingMap.get(String(doc._id))))
+      .map((doc) => doc.toPublicProvider(ratingMap.get(String(doc._id))))
       .sort((a, b) => (b.averageRating ?? -1) - (a.averageRating ?? -1));
 
     res.status(200).json({
       status: "ok",
       specialty: specialty || "All",
-      doctors: formatted,
+      Providers: formatted,
     });
   } catch {
     sendError(res, 500, "Failed to load recommended specialists.");

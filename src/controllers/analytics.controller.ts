@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import { Appointment } from "../models/appointment.model";
+import { Booking } from "../models/Booking.model";
 import { Department } from "../models/department.model";
 import { APPROVED_REVIEW_FILTER, Review } from "../models/review.model";
 import { User } from "../models/user.model";
@@ -11,9 +11,9 @@ export const getPublicAnalytics = async (
 ): Promise<void> => {
   try {
     const [
-      verifiedDoctors,
+      verifiedProviders,
       departmentsCount,
-      completedAppointments,
+      completedBookings,
       totalReviews,
       ratingAgg,
     ] = await Promise.all([
@@ -23,7 +23,7 @@ export const getPublicAnalytics = async (
         isSuspended: { $ne: true },
       }),
       Department.countDocuments({}),
-      Appointment.countDocuments({ status: "Completed" }),
+      Booking.countDocuments({ status: "Completed" }),
       Review.countDocuments(APPROVED_REVIEW_FILTER),
       Review.aggregate<{ averageRating: number }>([
         { $match: APPROVED_REVIEW_FILTER },
@@ -46,9 +46,9 @@ export const getPublicAnalytics = async (
     res.status(200).json({
       status: "ok",
       analytics: {
-        verifiedDoctors,
+        verifiedProviders,
         departmentsCount,
-        completedAppointments,
+        completedBookings,
         totalReviews,
         averageRating,
       },

@@ -1,10 +1,10 @@
 import mongoose from "mongoose";
-import { Appointment } from "../models/appointment.model";
+import { Booking } from "../models/Booking.model";
 import { Transaction } from "../models/transaction.model";
 import type { IUser } from "../models/user.model";
 
 export type AccountDataIntentKind =
-  | "appointments"
+  | "Bookings"
   | "payments"
   | "earnings"
   | "cross-account"
@@ -17,13 +17,13 @@ export interface RoleScopedAccountContext {
   accountDetails: string[];
 }
 
-const APPOINTMENT_PATTERNS: RegExp[] = [
-  /\bappointment(s)?\b/i,
+const Booking_PATTERNS: RegExp[] = [
+  /\bBooking(s)?\b/i,
   /\bbooking(s)?\b/i,
   /\bschedule(d)?\b/i,
-  /\bupcoming\s+(visit|consultation|slot|booking|appointment)\b/i,
-  /\bnext\s+(visit|consultation|booking|appointment)\b/i,
-  /\bmy\s+(visit|consultation|slot|booking|appointment)\b/i,
+  /\bupcoming\s+(visit|consultation|slot|booking|Booking)\b/i,
+  /\bnext\s+(visit|consultation|booking|Booking)\b/i,
+  /\bmy\s+(visit|consultation|slot|booking|Booking)\b/i,
   /অ্যাপয়েন্টমেন্ট/,
   /অ্যাপয়েন্টমেন্ট/,
   /বুকিং/,
@@ -47,17 +47,17 @@ const EARNINGS_PATTERNS: RegExp[] = [
   /\bearning(s)?\b/i,
   /\brevenue\b/i,
   /\bincome\b/i,
-  /\bmy\s+patients\b/i,
+  /\bmy\s+Customers\b/i,
   /আয়/,
   /আয়/,
   /উপার্জন/,
 ];
 
 const CROSS_ACCOUNT_PATTERNS: RegExp[] = [
-  /\banother\s+(patient|user|person|doctor|account)\b/i,
-  /\bother\s+(patient|user|person|account)('s|s)?\b/i,
+  /\banother\s+(Customer|user|person|Provider|account)\b/i,
+  /\bother\s+(Customer|user|person|account)('s|s)?\b/i,
   /\bsomeone\s+else('s)?\b/i,
-  /\ball\s+(patients|users)('|\s+)(appointments|payments|bookings)\b/i,
+  /\ball\s+(Customers|users)('|\s+)(Bookings|payments|bookings)\b/i,
   /অন্য\s*(রোগী|পেশেন্ট|ইউজার|কারো)/,
 ];
 
@@ -71,8 +71,8 @@ export const detectAccountIntents = (message: string): AccountDataIntentKind[] =
   if (CROSS_ACCOUNT_PATTERNS.some((re) => re.test(message))) {
     intents.push("cross-account");
   }
-  if (APPOINTMENT_PATTERNS.some((re) => re.test(message))) {
-    intents.push("appointments");
+  if (Booking_PATTERNS.some((re) => re.test(message))) {
+    intents.push("Bookings");
   }
   if (PAYMENT_PATTERNS.some((re) => re.test(message))) {
     intents.push("payments");
@@ -116,43 +116,43 @@ export const buildRoleScopedAccountContext = async (
     );
   }
 
-  if (user.role === "patient") {
-    const [appointments, transactions] = await Promise.all([
-      Appointment.find({ patient: user._id })
+  if (user.role === "Customer") {
+    const [Bookings, transactions] = await Promise.all([
+      Booking.find({ Customer: user._id })
         .sort({ date: 1, createdAt: -1 })
         .limit(8)
-        .populate("doctor", "name department clinic"),
-      Transaction.find({ patient: user._id })
+        .populate("Provider", "name department clinic"),
+      Transaction.find({ Customer: user._id })
         .sort({ createdAt: -1 })
         .limit(8),
     ]);
 
-    if (appointments.length === 0) {
-      lines.push("Patient Appointments: None found.");
-      if (intents.includes("appointments")) {
-        accountDetails.push("No appointments found for your account yet.");
+    if (Bookings.length === 0) {
+      lines.push("Customer Bookings: None found.");
+      if (intents.includes("Bookings")) {
+        accountDetails.push("No Bookings found for your account yet.");
       }
     } else {
-      lines.push(`Patient Appointments (${appointments.length} shown):`);
-      for (const appt of appointments) {
-        const doc = appt.doctor as unknown as PopulatedRef | null;
+      lines.push(`Customer Bookings (${Bookings.length} shown):`);
+      for (const appt of Bookings) {
+        const doc = appt.Provider as unknown as PopulatedRef | null;
         const docName = doc?.name || "Verified Specialist";
         const dept = doc?.department ? ` (${doc.department})` : "";
         const entry = `${formatIsoDate(appt.date)} at ${appt.slotTime} with ${docName}${dept} — Status: ${appt.status}, Payment: ${appt.paymentStatus}, Fee: ৳${appt.consultationFee}`;
         lines.push(`- ${entry}`);
-        if (intents.includes("appointments") || intents.includes("payments")) {
+        if (intents.includes("Bookings") || intents.includes("payments")) {
           accountDetails.push(entry);
         }
       }
     }
 
     if (transactions.length === 0) {
-      lines.push("Patient Payments/Transactions: None found.");
+      lines.push("Customer Payments/Transactions: None found.");
       if (intents.includes("payments")) {
         accountDetails.push("No completed payment transactions found for your account yet.");
       }
     } else {
-      lines.push(`Patient Payments/Transactions (${transactions.length} shown):`);
+      lines.push(`Customer Payments/Transactions (${transactions.length} shown):`);
       for (const tx of transactions) {
         const entry = `Payment ${tx.transactionId}: ৳${tx.amount} via ${tx.method} — ${tx.status} on ${formatIsoDate(tx.createdAt)}`;
         lines.push(`- ${entry}`);
@@ -162,28 +162,28 @@ export const buildRoleScopedAccountContext = async (
       }
     }
   } else if (user.role === "operator") {
-    const doctorId = user._id as mongoose.Types.ObjectId;
+    const ProviderId = user._id as mongoose.Types.ObjectId;
     const now = new Date();
     const monthStart = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0)
     );
 
-    const [appointments, earningsRows] = await Promise.all([
-      Appointment.find({ doctor: doctorId })
+    const [Bookings, earningsRows] = await Promise.all([
+      Booking.find({ Provider: ProviderId })
         .sort({ date: 1, createdAt: -1 })
         .limit(8)
-        .populate("patient", "name"),
-      Appointment.aggregate<{
-        totalAppointments: number;
+        .populate("Customer", "name"),
+      Booking.aggregate<{
+        totalBookings: number;
         completedCount: number;
         totalRevenue: number;
         monthlyRevenue: number;
       }>([
-        { $match: { doctor: doctorId } },
+        { $match: { Provider: ProviderId } },
         {
           $group: {
             _id: null,
-            totalAppointments: { $sum: 1 },
+            totalBookings: { $sum: 1 },
             completedCount: {
               $sum: { $cond: [{ $eq: ["$status", "Completed"] }, 1, 0] },
             },
@@ -222,31 +222,31 @@ export const buildRoleScopedAccountContext = async (
     ]);
 
     const stats = earningsRows[0] ?? {
-      totalAppointments: 0,
+      totalBookings: 0,
       completedCount: 0,
       totalRevenue: 0,
       monthlyRevenue: 0,
     };
 
-    const earningsSummary = `Total Appointments: ${stats.totalAppointments}, Completed: ${stats.completedCount}, Total Paid Revenue: ৳${stats.totalRevenue}, This Month Revenue: ৳${stats.monthlyRevenue}`;
+    const earningsSummary = `Total Bookings: ${stats.totalBookings}, Completed: ${stats.completedCount}, Total Paid Revenue: ৳${stats.totalRevenue}, This Month Revenue: ৳${stats.monthlyRevenue}`;
     lines.push(`Operator Practice Earnings: ${earningsSummary}`);
     if (intents.includes("earnings") || intents.includes("payments")) {
       accountDetails.push(earningsSummary);
     }
 
-    if (appointments.length === 0) {
-      lines.push("Operator Appointments: None found.");
-      if (intents.includes("appointments")) {
-        accountDetails.push("No appointments scheduled for your doctor account yet.");
+    if (Bookings.length === 0) {
+      lines.push("Operator Bookings: None found.");
+      if (intents.includes("Bookings")) {
+        accountDetails.push("No Bookings scheduled for your Provider account yet.");
       }
     } else {
-      lines.push(`Operator Appointments (${appointments.length} shown):`);
-      for (const appt of appointments) {
-        const pat = appt.patient as unknown as PopulatedRef | null;
-        const patName = pat?.name || "Patient";
+      lines.push(`Operator Bookings (${Bookings.length} shown):`);
+      for (const appt of Bookings) {
+        const pat = appt.Customer as unknown as PopulatedRef | null;
+        const patName = pat?.name || "Customer";
         const entry = `${formatIsoDate(appt.date)} at ${appt.slotTime} with ${patName} — Status: ${appt.status}, Payment: ${appt.paymentStatus}, Fee: ৳${appt.consultationFee}`;
         lines.push(`- ${entry}`);
-        if (intents.includes("appointments")) {
+        if (intents.includes("Bookings")) {
           accountDetails.push(entry);
         }
       }

@@ -1,17 +1,17 @@
 import { Router } from "express";
 import {
   getAdminAnalytics,
-  getAdminAppointments,
+  getAdminBookings,
   getAdminTransactions,
   getAdminUsers,
-  getPendingDoctors,
+  getPendingProviders,
   updateUserRole,
   updateUserSuspension,
-  verifyDoctor,
+  verifyProvider,
 } from "../controllers/admin.controller";
 import {
   exportAdminCsv,
-  getAdminDoctorPerformance,
+  getAdminProviderPerformance,
 } from "../controllers/admin-extra.controller";
 import { getAdminContacts } from "../controllers/contact.controller";
 import {
@@ -37,14 +37,14 @@ adminRouter.use(authenticate, requireRole("admin"));
 
 adminRouter.get("/analytics", getAdminAnalytics);
 adminRouter.get("/export", exportAdminCsv);
-adminRouter.get("/doctors/pending", getPendingDoctors);
-adminRouter.get("/doctors/performance", getAdminDoctorPerformance);
-adminRouter.patch("/doctors/:id/verify", verifyDoctor);
+adminRouter.get("/Providers/pending", getPendingProviders);
+adminRouter.get("/Providers/performance", getAdminProviderPerformance);
+adminRouter.patch("/Providers/:id/verify", verifyProvider);
 adminRouter.get("/users", getAdminUsers);
 adminRouter.patch("/users/:id/role", updateUserRole);
 adminRouter.patch("/users/:id/suspend", updateUserSuspension);
 adminRouter.get("/transactions", getAdminTransactions);
-adminRouter.get("/appointments", getAdminAppointments);
+adminRouter.get("/Bookings", getAdminBookings);
 adminRouter.get("/reviews", getAdminReviews);
 adminRouter.patch("/reviews/:id", moderateReview);
 adminRouter.delete("/reviews/:id", deleteReview);

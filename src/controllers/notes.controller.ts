@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Response } from "express";
 import mongoose from "mongoose";
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
-import { Appointment } from "../models/appointment.model";
+import { Booking } from "../models/Booking.model";
 import { Prescription } from "../models/prescription.model";
 import type { AuthenticatedRequest } from "../types/auth-request";
 import { sendError } from "../utils/http-error";
@@ -72,8 +72,8 @@ const hexRgb = (hex: string) => {
 
 const loadLogoBytes = (): Buffer | null => {
   const candidates = [
-    path.resolve(process.cwd(), "assets", "safecare-logo-white.png"),
-    path.resolve(__dirname, "../../assets/safecare-logo-white.png"),
+    path.resolve(process.cwd(), "assets", "HomeFix-logo-white.png"),
+    path.resolve(__dirname, "../../assets/HomeFix-logo-white.png"),
   ];
   for (const filePath of candidates) {
     try {
@@ -106,30 +106,30 @@ export const downloadConsultationNotesPdf = async (
 
   const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
   if (!mongoose.Types.ObjectId.isValid(id)) {
-    sendError(res, 404, "Appointment not found.");
+    sendError(res, 404, "Booking not found.");
     return;
   }
 
   try {
-    const appointment = await Appointment.findById(id)
-      .populate("patient", "name email phone")
-      .populate("doctor", "name department clinic location licenseNumber")
+    const Booking = await Booking.findById(id)
+      .populate("Customer", "name email phone")
+      .populate("Provider", "name department clinic location licenseNumber")
       .populate("slot", "mode");
 
-    if (!appointment) {
-      sendError(res, 404, "Appointment not found.");
+    if (!Booking) {
+      sendError(res, 404, "Booking not found.");
       return;
     }
 
-    const patientObj = appointment.patient as unknown as PopulatedPerson | null;
-    const doctorObj = appointment.doctor as unknown as PopulatedPerson | null;
-    const slotObj = appointment.slot as unknown as { mode?: string } | null;
+    const CustomerObj = Booking.Customer as unknown as PopulatedPerson | null;
+    const ProviderObj = Booking.Provider as unknown as PopulatedPerson | null;
+    const slotObj = Booking.slot as unknown as { mode?: string } | null;
 
     const userId = String(req.user._id);
     const isAuthorized =
       req.user.role === "admin" ||
-      (patientObj && String(patientObj._id) === userId) ||
-      (doctorObj && String(doctorObj._id) === userId);
+      (CustomerObj && String(CustomerObj._id) === userId) ||
+      (ProviderObj && String(ProviderObj._id) === userId);
 
     if (!isAuthorized) {
       sendError(
@@ -142,7 +142,7 @@ export const downloadConsultationNotesPdf = async (
     }
 
     const prescription = await Prescription.findOne({
-      appointment: appointment._id,
+      Booking: Booking._id,
     }).sort({ createdAt: -1 });
 
     const pdfDoc = await PDFDocument.create();
@@ -187,7 +187,7 @@ export const downloadConsultationNotesPdf = async (
       }
     }
 
-    page.drawText("SafeCare", {
+    page.drawText("HomeFix", {
       x: titleStartX,
       y: height - 42,
       size: 20,
@@ -202,7 +202,7 @@ export const downloadConsultationNotesPdf = async (
       color: rgb(0.85, 0.98, 0.96),
     });
 
-    const refCode = `CN-${String(appointment._id).slice(-8).toUpperCase()}`;
+    const refCode = `CN-${String(Booking._id).slice(-8).toUpperCase()}`;
     const refText = `Ref: ${refCode}`;
     const refWidth = fontBold.widthOfTextAtSize(refText, 10);
     page.drawText(refText, {
@@ -213,7 +213,7 @@ export const downloadConsultationNotesPdf = async (
       color: white,
     });
 
-    const statusLine = `Status: ${appointment.status} | Attendance: ${appointment.attendance || "Not Marked"}`;
+    const statusLine = `Status: ${Booking.status} | Attendance: ${Booking.attendance || "Not Marked"}`;
     const statusWidth = fontRegular.widthOfTextAtSize(statusLine, 8.5);
     page.drawText(statusLine, {
       x: width - 42 - statusWidth,
@@ -229,7 +229,7 @@ export const downloadConsultationNotesPdf = async (
     const colGap = 16;
     const colW = (contentW - colGap) / 2;
 
-    // Patient & Doctor Info Cards
+    // Customer & Provider Info Cards
     const cardH = 104;
     page.drawRectangle({
       x: marginX,
@@ -250,15 +250,15 @@ export const downloadConsultationNotesPdf = async (
       borderWidth: 0.75,
     });
 
-    // Patient card text
-    page.drawText("PATIENT DETAILS", {
+    // Customer card text
+    page.drawText("Customer DETAILS", {
       x: marginX + 12,
       y: cursorY - 20,
       size: 8.5,
       font: fontBold,
       color: tealDark,
     });
-    page.drawText(displayVal(patientObj?.name), {
+    page.drawText(displayVal(CustomerObj?.name), {
       x: marginX + 12,
       y: cursorY - 38,
       size: 11.5,
@@ -266,7 +266,7 @@ export const downloadConsultationNotesPdf = async (
       color: slate900,
     });
     page.drawText(
-      `Phone: ${displayVal(appointment.contactPhone || patientObj?.phone)}`,
+      `Phone: ${displayVal(Booking.contactPhone || CustomerObj?.phone)}`,
       {
         x: marginX + 12,
         y: cursorY - 56,
@@ -275,7 +275,7 @@ export const downloadConsultationNotesPdf = async (
         color: slate600,
       }
     );
-    page.drawText(`Date: ${formatUtcDate(appointment.date)}`, {
+    page.drawText(`Date: ${formatUtcDate(Booking.date)}`, {
       x: marginX + 12,
       y: cursorY - 72,
       size: 9,
@@ -283,8 +283,8 @@ export const downloadConsultationNotesPdf = async (
       color: slate600,
     });
     const modeLabel =
-      appointment.consultationMode || slotObj?.mode || MISSING;
-    page.drawText(`Time: ${displayVal(appointment.slotTime)} (${modeLabel})`, {
+      Booking.consultationMode || slotObj?.mode || MISSING;
+    page.drawText(`Time: ${displayVal(Booking.slotTime)} (${modeLabel})`, {
       x: marginX + 12,
       y: cursorY - 88,
       size: 9,
@@ -301,28 +301,28 @@ export const downloadConsultationNotesPdf = async (
       font: fontBold,
       color: tealDark,
     });
-    page.drawText(displayVal(doctorObj?.name), {
+    page.drawText(displayVal(ProviderObj?.name), {
       x: rightX,
       y: cursorY - 38,
       size: 11.5,
       font: fontBold,
       color: slate900,
     });
-    page.drawText(`Department: ${displayVal(doctorObj?.department)}`, {
+    page.drawText(`Department: ${displayVal(ProviderObj?.department)}`, {
       x: rightX,
       y: cursorY - 56,
       size: 9,
       font: fontRegular,
       color: slate600,
     });
-    page.drawText(`BMDC Reg No: ${displayVal(doctorObj?.licenseNumber)}`, {
+    page.drawText(`BMDC Reg No: ${displayVal(ProviderObj?.licenseNumber)}`, {
       x: rightX,
       y: cursorY - 72,
       size: 9,
       font: fontRegular,
       color: slate600,
     });
-    const clinicLoc = [doctorObj?.clinic, doctorObj?.location]
+    const clinicLoc = [ProviderObj?.clinic, ProviderObj?.location]
       .filter(Boolean)
       .join(", ");
     page.drawText(`Clinic: ${displayVal(clinicLoc)}`, {
@@ -352,7 +352,7 @@ export const downloadConsultationNotesPdf = async (
     });
     cursorY -= 16;
 
-    const reasonText = `Reason for Visit: ${displayVal(appointment.reason)}`;
+    const reasonText = `Reason for Visit: ${displayVal(Booking.reason)}`;
     for (const line of wrapLines(reasonText, fontRegular, 9.5, contentW)) {
       page.drawText(line, {
         x: marginX,
@@ -364,9 +364,9 @@ export const downloadConsultationNotesPdf = async (
       cursorY -= 14;
     }
 
-    if (appointment.medicalHistory) {
+    if (Booking.medicalHistory) {
       cursorY -= 4;
-      const historyText = `Medical History: ${displayVal(appointment.medicalHistory)}`;
+      const historyText = `Medical History: ${displayVal(Booking.medicalHistory)}`;
       for (const line of wrapLines(historyText, fontRegular, 9.5, contentW)) {
         page.drawText(line, {
           x: marginX,
@@ -501,8 +501,8 @@ export const downloadConsultationNotesPdf = async (
 
       cursorY -= 16;
 
-      // Doctor Advice
-      page.drawText("DOCTOR'S ADVICE", {
+      // Provider Advice
+      page.drawText("Provider'S ADVICE", {
         x: marginX,
         y: cursorY,
         size: 9.5,
@@ -541,7 +541,7 @@ export const downloadConsultationNotesPdf = async (
       color: tealPrimary,
     });
     page.drawText(
-      `Generated on ${formatUtcDate(new Date())} by SafeCare Telehealth Platform. Follow your physician's guidance.`,
+      `Generated on ${formatUtcDate(new Date())} by HomeFix Telehealth Platform. Follow your physician's guidance.`,
       {
         x: marginX,
         y: 18,
@@ -555,7 +555,7 @@ export const downloadConsultationNotesPdf = async (
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader(
       "Content-Disposition",
-      `attachment; filename="SafeCare-Notes-${refCode}.pdf"`
+      `attachment; filename="HomeFix-Notes-${refCode}.pdf"`
     );
     res.status(200).send(Buffer.from(pdfBytes));
   } catch {

@@ -11,7 +11,7 @@ const escapeRegex = (value: string): string => {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 };
 
-const getDoctorCountMap = async (verifiedOnly: boolean): Promise<Map<string, number>> => {
+const getProviderCountMap = async (verifiedOnly: boolean): Promise<Map<string, number>> => {
   const matchFilter: Record<string, unknown> = {
     role: "operator",
     department: { $exists: true, $nin: [null, ""] },
@@ -47,7 +47,7 @@ export const getPublicDepartments = async (
   try {
     const [departments, countMap] = await Promise.all([
       Department.find({}).sort({ name: 1 }),
-      getDoctorCountMap(true),
+      getProviderCountMap(true),
     ]);
 
     res.status(200).json({
@@ -56,7 +56,7 @@ export const getPublicDepartments = async (
         id: String(dept._id),
         name: dept.name,
         ...(dept.description ? { description: dept.description } : {}),
-        doctorCount: countMap.get(dept.name.trim().toLowerCase()) ?? 0,
+        ProviderCount: countMap.get(dept.name.trim().toLowerCase()) ?? 0,
         createdAt: dept.createdAt,
       })),
     });
@@ -72,7 +72,7 @@ export const getAdminDepartments = async (
   try {
     const [departments, countMap] = await Promise.all([
       Department.find({}).sort({ name: 1 }),
-      getDoctorCountMap(false),
+      getProviderCountMap(false),
     ]);
 
     res.status(200).json({
@@ -81,7 +81,7 @@ export const getAdminDepartments = async (
         id: String(dept._id),
         name: dept.name,
         ...(dept.description ? { description: dept.description } : {}),
-        doctorCount: countMap.get(dept.name.trim().toLowerCase()) ?? 0,
+        ProviderCount: countMap.get(dept.name.trim().toLowerCase()) ?? 0,
         createdAt: dept.createdAt,
       })),
     });
@@ -147,7 +147,7 @@ export const createAdminDepartment = async (
         ...(department.description
           ? { description: department.description }
           : {}),
-        doctorCount: 0,
+        ProviderCount: 0,
         createdAt: department.createdAt,
       },
     });
@@ -241,7 +241,7 @@ export const updateAdminDepartment = async (
 
     await department.save();
 
-    // Keep linked doctors synced if the department was renamed
+    // Keep linked Providers synced if the department was renamed
     if (previousName !== department.name) {
       await User.updateMany(
         {
@@ -252,7 +252,7 @@ export const updateAdminDepartment = async (
       );
     }
 
-    const doctorCount = await User.countDocuments({
+    const ProviderCount = await User.countDocuments({
       role: "operator",
       department: new RegExp(`^${escapeRegex(department.name)}$`, "i"),
     });
@@ -265,7 +265,7 @@ export const updateAdminDepartment = async (
         ...(department.description
           ? { description: department.description }
           : {}),
-        doctorCount,
+        ProviderCount,
         createdAt: department.createdAt,
       },
     });
@@ -301,16 +301,16 @@ export const deleteAdminDepartment = async (
       return;
     }
 
-    const assignedDoctors = await User.countDocuments({
+    const assignedProviders = await User.countDocuments({
       role: "operator",
       department: new RegExp(`^${escapeRegex(department.name)}$`, "i"),
     });
 
-    if (assignedDoctors > 0) {
+    if (assignedProviders > 0) {
       sendError(
         res,
         400,
-        `Cannot delete '${department.name}' because ${assignedDoctors} ${assignedDoctors === 1 ? "doctor is" : "doctors are"} still assigned to it. Reassign those doctors first.`
+        `Cannot delete '${department.name}' because ${assignedProviders} ${assignedProviders === 1 ? "Provider is" : "Providers are"} still assigned to it. Reassign those Providers first.`
       );
       return;
     }

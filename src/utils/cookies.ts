@@ -1,7 +1,7 @@
 import type { Response } from "express";
 import { env } from "../config/env";
 
-export const AUTH_COOKIE_NAME = "safecare_token";
+export const AUTH_COOKIE_NAME = "HomeFix_token";
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const parseCookies = (cookieHeader?: string): Record<string, string> => {

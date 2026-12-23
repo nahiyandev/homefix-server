@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from "express";
 import mongoose from "mongoose";
 import multer from "multer";
 import { env } from "../config/env";
-import { Appointment } from "../models/appointment.model";
+import { Booking } from "../models/Booking.model";
 import {
   MedicalRecord,
   RECORD_CATEGORIES,
@@ -58,7 +58,7 @@ export const handleRecordUploadMiddleware = (
 
 const formatRecord = (record: IMedicalRecord) => ({
   id: String(record._id),
-  patient: String(record.patient),
+  Customer: String(record.Customer),
   title: record.title,
   category: record.category,
   fileUrl: record.fileUrl,
@@ -132,7 +132,7 @@ export const createMedicalRecord = async (
     }
 
     const record = await MedicalRecord.create({
-      patient: req.user._id,
+      Customer: req.user._id,
       title,
       category,
       fileUrl,
@@ -161,7 +161,7 @@ export const getMyMedicalRecords = async (
   }
 
   try {
-    const records = await MedicalRecord.find({ patient: req.user._id }).sort({
+    const records = await MedicalRecord.find({ Customer: req.user._id }).sort({
       createdAt: -1,
     });
 
@@ -174,7 +174,7 @@ export const getMyMedicalRecords = async (
   }
 };
 
-export const getPatientMedicalRecords = async (
+export const getCustomerMedicalRecords = async (
   req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
@@ -183,38 +183,38 @@ export const getPatientMedicalRecords = async (
     return;
   }
 
-  const patientId =
-    typeof req.params.patientId === "string" ? req.params.patientId.trim() : "";
-  if (!mongoose.Types.ObjectId.isValid(patientId)) {
-    sendError(res, 404, "Patient not found.");
+  const CustomerId =
+    typeof req.params.CustomerId === "string" ? req.params.CustomerId.trim() : "";
+  if (!mongoose.Types.ObjectId.isValid(CustomerId)) {
+    sendError(res, 404, "Customer not found.");
     return;
   }
 
   try {
     const isAdmin = req.user.role === "admin";
-    const isOwnPatient =
-      req.user.role === "patient" && String(req.user._id) === patientId;
+    const isOwnCustomer =
+      req.user.role === "Customer" && String(req.user._id) === CustomerId;
 
-    let isAssignedDoctor = false;
+    let isAssignedProvider = false;
     if (req.user.role === "operator") {
-      const hasRelation = await Appointment.exists({
-        doctor: req.user._id,
-        patient: new mongoose.Types.ObjectId(patientId),
+      const hasRelation = await Booking.exists({
+        Provider: req.user._id,
+        Customer: new mongoose.Types.ObjectId(CustomerId),
       });
-      isAssignedDoctor = Boolean(hasRelation);
+      isAssignedProvider = Boolean(hasRelation);
     }
 
-    if (!isAdmin && !isOwnPatient && !isAssignedDoctor) {
+    if (!isAdmin && !isOwnCustomer && !isAssignedProvider) {
       sendError(
         res,
         403,
-        "Forbidden. You do not have permission to view this patient's medical records."
+        "Forbidden. You do not have permission to view this Customer's medical records."
       );
       return;
     }
 
     const records = await MedicalRecord.find({
-      patient: new mongoose.Types.ObjectId(patientId),
+      Customer: new mongoose.Types.ObjectId(CustomerId),
     }).sort({ createdAt: -1 });
 
     res.status(200).json({
@@ -222,7 +222,7 @@ export const getPatientMedicalRecords = async (
       records: records.map(formatRecord),
     });
   } catch {
-    sendError(res, 500, "Failed to load patient medical records.");
+    sendError(res, 500, "Failed to load Customer medical records.");
   }
 };
 
@@ -249,7 +249,7 @@ export const deleteMyMedicalRecord = async (
     }
 
     if (
-      String(record.patient) !== String(req.user._id) &&
+      String(record.Customer) !== String(req.user._id) &&
       req.user.role !== "admin"
     ) {
       sendError(res, 403, "Forbidden. You can only delete your own records.");

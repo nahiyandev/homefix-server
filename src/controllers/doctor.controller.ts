@@ -1,12 +1,12 @@
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
-import { Appointment } from "../models/appointment.model";
+import { Booking } from "../models/Booking.model";
 import { Slot } from "../models/slot.model";
 import { User } from "../models/user.model";
 import { releaseExpiredHolds } from "../services/hold-expiry.service";
 import { buildPaginatedResponse, parsePagination } from "../utils/pagination";
 import { normalizeConsultationMode } from "../utils/meeting";
-import { getSingleDoctorRatingStats } from "../utils/ratings";
+import { getSingleProviderRatingStats } from "../utils/ratings";
 import {
   getTodayUtcMidnight,
   getUtcDayRange,
@@ -23,7 +23,7 @@ const getQueryString = (value: unknown): string => {
   return typeof value === "string" ? value.trim() : "";
 };
 
-interface AggregatedDoctorRow {
+interface AggregatedProviderRow {
   _id: mongoose.Types.ObjectId;
   name: string;
   profileImage?: string;
@@ -45,8 +45,8 @@ interface TodaySlotSummary {
   nextTime?: string;
 }
 
-const formatAggregatedDoctor = (
-  doc: AggregatedDoctorRow,
+const formatAggregatedProvider = (
+  doc: AggregatedProviderRow,
   todaySlot?: TodaySlotSummary
 ) => ({
   id: String(doc._id),
@@ -76,7 +76,7 @@ const formatAggregatedDoctor = (
 });
 
 const getTodayAvailableSlotsMap = async (
-  doctorIds?: mongoose.Types.ObjectId[]
+  ProviderIds?: mongoose.Types.ObjectId[]
 ): Promise<Map<string, TodaySlotSummary>> => {
   const todayStart = getTodayUtcMidnight();
   const { end: todayEnd } = getUtcDayRange(todayStart);
@@ -85,8 +85,8 @@ const getTodayAvailableSlotsMap = async (
     date: { $gte: todayStart, $lt: todayEnd },
     isBooked: false,
   };
-  if (doctorIds && doctorIds.length > 0) {
-    match.doctor = { $in: doctorIds };
+  if (ProviderIds && ProviderIds.length > 0) {
+    match.Provider = { $in: ProviderIds };
   }
 
   const rows = await Slot.aggregate<{
@@ -97,7 +97,7 @@ const getTodayAvailableSlotsMap = async (
     { $match: match },
     {
       $group: {
-        _id: "$doctor",
+        _id: "$Provider",
         count: { $sum: 1 },
         times: { $push: "$startTime" },
       },
@@ -121,11 +121,11 @@ const buildRatingLookupStages = () => [
   {
     $lookup: {
       from: "reviews",
-      let: { doctorId: "$_id" },
+      let: { ProviderId: "$_id" },
       pipeline: [
         {
           $match: {
-            $expr: { $eq: ["$doctor", "$$doctorId"] },
+            $expr: { $eq: ["$Provider", "$$ProviderId"] },
             $or: [
               { moderationStatus: "approved" },
               { moderationStatus: { $exists: false } },
@@ -164,16 +164,16 @@ const buildRatingLookupStages = () => [
   },
 ];
 
-const ALLOWED_DOCTOR_SORTS = [
+const ALLOWED_Provider_SORTS = [
   "fee-asc",
   "fee-desc",
   "rating-desc",
   "createdAt-desc",
 ] as const;
 
-type DoctorSort = (typeof ALLOWED_DOCTOR_SORTS)[number];
+type ProviderSort = (typeof ALLOWED_Provider_SORTS)[number];
 
-export const getDoctors = async (
+export const getProviders = async (
   req: Request,
   res: Response
 ): Promise<void> => {
@@ -184,18 +184,18 @@ export const getDoctors = async (
     const minFeeRaw = getQueryString(req.query.minFee);
     const maxFeeRaw = getQueryString(req.query.maxFee);
 
-    let sortParam: DoctorSort = "rating-desc";
+    let sortParam: ProviderSort = "rating-desc";
     if (req.query.sort !== undefined) {
       const rawSort =
         typeof req.query.sort === "string" ? req.query.sort.trim() : "";
       if (
         !rawSort ||
-        !ALLOWED_DOCTOR_SORTS.includes(rawSort as DoctorSort)
+        !ALLOWED_Provider_SORTS.includes(rawSort as ProviderSort)
       ) {
-        sendError(res, 400, `Invalid sort value. Allowed values: ${ALLOWED_DOCTOR_SORTS.join(", ")}.`, "VALIDATION_ERROR");
+        sendError(res, 400, `Invalid sort value. Allowed values: ${ALLOWED_Provider_SORTS.join(", ")}.`, "VALIDATION_ERROR");
         return;
       }
-      sortParam = rawSort as DoctorSort;
+      sortParam = rawSort as ProviderSort;
     }
 
     const pagination = parsePagination(req.query);
@@ -265,7 +265,7 @@ export const getDoctors = async (
     await releaseExpiredHolds();
 
     const [docs, totalItems] = await Promise.all([
-      User.aggregate<AggregatedDoctorRow>([
+      User.aggregate<AggregatedProviderRow>([
         { $match: filter },
         ...buildRatingLookupStages(),
         { $sort: sortSpec },
@@ -285,7 +285,7 @@ export const getDoctors = async (
       .json(
         buildPaginatedResponse(
           docs.map((doc) =>
-            formatAggregatedDoctor(doc, todayMap.get(String(doc._id)))
+            formatAggregatedProvider(doc, todayMap.get(String(doc._id)))
           ),
           page,
           pageSize,
@@ -297,7 +297,7 @@ export const getDoctors = async (
   }
 };
 
-export const getFeaturedDoctors = async (
+export const getFeaturedProviders = async (
   _req: Request,
   res: Response
 ): Promise<void> => {
@@ -311,7 +311,7 @@ export const getFeaturedDoctors = async (
     };
 
     const [docs, todayMap] = await Promise.all([
-      User.aggregate<AggregatedDoctorRow>([
+      User.aggregate<AggregatedProviderRow>([
         { $match: verifiedFilter },
         ...buildRatingLookupStages(),
         { $sort: { _sortRating: -1, reviewCount: -1, createdAt: -1, name: 1 } },
@@ -320,24 +320,24 @@ export const getFeaturedDoctors = async (
       getTodayAvailableSlotsMap(),
     ]);
 
-    const availableDoctorObjectIds = Array.from(todayMap.keys())
+    const availableProviderObjectIds = Array.from(todayMap.keys())
       .filter((id) => mongoose.Types.ObjectId.isValid(id))
       .map((id) => new mongoose.Types.ObjectId(id));
 
-    let availableDoctorsNow = 0;
-    let liveDoctors: Array<ReturnType<typeof formatAggregatedDoctor>> = [];
+    let availableProvidersNow = 0;
+    let liveProviders: Array<ReturnType<typeof formatAggregatedProvider>> = [];
 
-    if (availableDoctorObjectIds.length > 0) {
+    if (availableProviderObjectIds.length > 0) {
       const [availableCount, liveDocs] = await Promise.all([
         User.countDocuments({
           ...verifiedFilter,
-          _id: { $in: availableDoctorObjectIds },
+          _id: { $in: availableProviderObjectIds },
         }),
-        User.aggregate<AggregatedDoctorRow>([
+        User.aggregate<AggregatedProviderRow>([
           {
             $match: {
               ...verifiedFilter,
-              _id: { $in: availableDoctorObjectIds },
+              _id: { $in: availableProviderObjectIds },
             },
           },
           ...buildRatingLookupStages(),
@@ -346,27 +346,27 @@ export const getFeaturedDoctors = async (
         ]),
       ]);
 
-      availableDoctorsNow = availableCount;
-      liveDoctors = liveDocs.map((doc) =>
-        formatAggregatedDoctor(doc, todayMap.get(String(doc._id)))
+      availableProvidersNow = availableCount;
+      liveProviders = liveDocs.map((doc) =>
+        formatAggregatedProvider(doc, todayMap.get(String(doc._id)))
       );
     }
 
     res.status(200).json({
       status: "ok",
-      doctors: docs.map((doc) =>
-        formatAggregatedDoctor(doc, todayMap.get(String(doc._id)))
+      Providers: docs.map((doc) =>
+        formatAggregatedProvider(doc, todayMap.get(String(doc._id)))
       ),
-      availableDoctorsNow,
-      liveDoctor: liveDoctors[0] ?? null,
-      liveDoctors,
+      availableProvidersNow,
+      liveProvider: liveProviders[0] ?? null,
+      liveProviders,
     });
   } catch {
     sendError(res, 500, "Failed to load featured specialists.");
   }
 };
 
-export const getDoctorById = async (
+export const getProviderById = async (
   req: Request,
   res: Response
 ): Promise<void> => {
@@ -378,32 +378,32 @@ export const getDoctorById = async (
   }
 
   try {
-    const doctor = await User.findOne({
+    const Provider = await User.findOne({
       _id: id,
       role: "operator",
       isVerified: true,
       isSuspended: { $ne: true },
     });
 
-    if (!doctor) {
+    if (!Provider) {
       sendError(res, 404, "Specialist not found.");
       return;
     }
 
-    const ratingStats = await getSingleDoctorRatingStats(
-      doctor._id as mongoose.Types.ObjectId
+    const ratingStats = await getSingleProviderRatingStats(
+      Provider._id as mongoose.Types.ObjectId
     );
 
     res.status(200).json({
       status: "ok",
-      doctor: doctor.toPublicDoctor(ratingStats),
+      Provider: Provider.toPublicProvider(ratingStats),
     });
   } catch {
     sendError(res, 500, "Failed to load specialist profile.");
   }
 };
 
-export const getDoctorPublicSlots = async (
+export const getProviderPublicSlots = async (
   req: Request,
   res: Response
 ): Promise<void> => {
@@ -415,42 +415,42 @@ export const getDoctorPublicSlots = async (
   }
 
   try {
-    const doctor = await User.findOne({
+    const Provider = await User.findOne({
       _id: id,
       role: "operator",
       isVerified: true,
       isSuspended: { $ne: true },
     });
 
-    if (!doctor) {
+    if (!Provider) {
       sendError(res, 404, "Verified specialist not found.");
       return;
     }
 
     await releaseExpiredHolds({
-      doctorId: doctor._id as mongoose.Types.ObjectId,
+      ProviderId: Provider._id as mongoose.Types.ObjectId,
     });
 
     const todayUtc = getTodayUtcMidnight();
     const dateParam = getQueryString(req.query.date);
 
     const allUpcomingSlots = await Slot.find({
-      doctor: doctor._id,
+      Provider: Provider._id,
       date: { $gte: todayUtc },
     });
 
     const upcomingSlotIds = allUpcomingSlots.map((s) => s._id);
-    const confirmedAppointments =
+    const confirmedBookings =
       upcomingSlotIds.length > 0
-        ? await Appointment.find({
-            doctor: doctor._id,
+        ? await Booking.find({
+            Provider: Provider._id,
             slot: { $in: upcomingSlotIds },
             status: "Confirmed",
           }).select("slot")
         : [];
 
     const confirmedSlotIds = new Set(
-      confirmedAppointments
+      confirmedBookings
         .map((a) => (a.slot ? String(a.slot) : ""))
         .filter(Boolean)
     );
@@ -478,7 +478,7 @@ export const getDoctorPublicSlots = async (
 
       const { start, end } = getUtcDayRange(normalized);
       targetSlots = await Slot.find({
-        doctor: doctor._id,
+        Provider: Provider._id,
         date: { $gte: start, $lt: end },
       });
 
@@ -487,8 +487,8 @@ export const getDoctorPublicSlots = async (
         .filter((sid) => !upcomingSlotIds.some((u) => String(u) === String(sid)));
 
       if (targetExtraIds.length > 0) {
-        const extraConfirmed = await Appointment.find({
-          doctor: doctor._id,
+        const extraConfirmed = await Booking.find({
+          Provider: Provider._id,
           slot: { $in: targetExtraIds },
           status: "Confirmed",
         }).select("slot");
@@ -515,7 +515,7 @@ export const getDoctorPublicSlots = async (
         const booked = Boolean(slot.isBooked || confirmedSlotIds.has(slotId));
         return {
           id: slotId,
-          doctor: String(slot.doctor),
+          Provider: String(slot.Provider),
           date: slot.date,
           startTime: slot.startTime,
           endTime: slot.endTime,
@@ -531,7 +531,7 @@ export const getDoctorPublicSlots = async (
   }
 };
 
-export const getDoctorAvailabilityCalendar = async (
+export const getProviderAvailabilityCalendar = async (
   req: Request,
   res: Response
 ): Promise<void> => {
@@ -567,35 +567,35 @@ export const getDoctorAvailabilityCalendar = async (
   }
 
   try {
-    const doctor = await User.findOne({
+    const Provider = await User.findOne({
       _id: id,
       role: "operator",
       isVerified: true,
       isSuspended: { $ne: true },
     }).select("_id");
 
-    if (!doctor) {
+    if (!Provider) {
       sendError(res, 404, "Specialist not found.");
       return;
     }
 
     await releaseExpiredHolds({
-      doctorId: doctor._id as mongoose.Types.ObjectId,
+      ProviderId: Provider._id as mongoose.Types.ObjectId,
     });
 
     const startOfMonth = new Date(Date.UTC(year, monthNum - 1, 1));
     const startOfNextMonth = new Date(Date.UTC(year, monthNum, 1));
 
     const slots = await Slot.find({
-      doctor: doctor._id,
+      Provider: Provider._id,
       date: { $gte: startOfMonth, $lt: startOfNextMonth },
     }).lean();
 
     const slotIds = slots.map((s) => s._id);
-    const confirmedAppointments =
+    const confirmedBookings =
       slotIds.length > 0
-        ? await Appointment.find({
-            doctor: doctor._id,
+        ? await Booking.find({
+            Provider: Provider._id,
             slot: { $in: slotIds },
             status: "Confirmed",
           })
@@ -604,7 +604,7 @@ export const getDoctorAvailabilityCalendar = async (
         : [];
 
     const confirmedSet = new Set(
-      confirmedAppointments
+      confirmedBookings
         .map((a) => (a.slot ? String(a.slot) : ""))
         .filter(Boolean)
     );

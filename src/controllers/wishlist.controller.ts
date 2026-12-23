@@ -4,8 +4,8 @@ import { User, type IUser } from "../models/user.model";
 import { Wishlist } from "../models/wishlist.model";
 import type { AuthenticatedRequest } from "../types/auth-request";
 import {
-  getDoctorRatingStatsMap,
-  getSingleDoctorRatingStats,
+  getProviderRatingStatsMap,
+  getSingleProviderRatingStats,
 } from "../utils/ratings";
 import { sendError } from "../utils/http-error";
 
@@ -19,12 +19,12 @@ export const getMyWishlist = async (
   }
 
   try {
-    const entries = await Wishlist.find({ patient: req.user._id })
+    const entries = await Wishlist.find({ Customer: req.user._id })
       .sort({ createdAt: -1 })
-      .populate("doctor");
+      .populate("Provider");
 
     const validDocs = entries
-      .map((entry) => entry.doctor as unknown as IUser | null)
+      .map((entry) => entry.Provider as unknown as IUser | null)
       .filter(
         (doc): doc is IUser =>
           doc !== null &&
@@ -33,17 +33,17 @@ export const getMyWishlist = async (
           !doc.isSuspended
       );
 
-    const ratingMap = await getDoctorRatingStatsMap(
+    const ratingMap = await getProviderRatingStatsMap(
       validDocs.map((d) => d._id as mongoose.Types.ObjectId)
     );
 
-    const doctors = validDocs.map((doc) =>
-      doc.toPublicDoctor(ratingMap.get(String(doc._id)))
+    const Providers = validDocs.map((doc) =>
+      doc.toPublicProvider(ratingMap.get(String(doc._id)))
     );
 
     res.status(200).json({
       status: "ok",
-      doctors,
+      Providers,
     });
   } catch {
     sendError(res, 500, "Failed to load saved specialists.");
@@ -59,54 +59,54 @@ export const addToWishlist = async (
     return;
   }
 
-  const doctorId =
-    typeof req.params.doctorId === "string" ? req.params.doctorId.trim() : "";
+  const ProviderId =
+    typeof req.params.ProviderId === "string" ? req.params.ProviderId.trim() : "";
 
-  if (!mongoose.Types.ObjectId.isValid(doctorId)) {
+  if (!mongoose.Types.ObjectId.isValid(ProviderId)) {
     sendError(res, 404, "Specialist not found.");
     return;
   }
 
   try {
-    const doctor = await User.findOne({
-      _id: doctorId,
+    const Provider = await User.findOne({
+      _id: ProviderId,
       role: "operator",
       isVerified: true,
       isSuspended: { $ne: true },
     });
 
-    if (!doctor) {
+    if (!Provider) {
       sendError(res, 404, "Verified specialist not found.");
       return;
     }
 
     const existing = await Wishlist.findOne({
-      patient: req.user._id,
-      doctor: doctor._id,
+      Customer: req.user._id,
+      Provider: Provider._id,
     });
 
-    const ratingStats = await getSingleDoctorRatingStats(
-      doctor._id as mongoose.Types.ObjectId
+    const ratingStats = await getSingleProviderRatingStats(
+      Provider._id as mongoose.Types.ObjectId
     );
 
     if (existing) {
       res.status(200).json({
         status: "ok",
         message: "Specialist is already in your wishlist.",
-        doctor: doctor.toPublicDoctor(ratingStats),
+        Provider: Provider.toPublicProvider(ratingStats),
       });
       return;
     }
 
     await Wishlist.create({
-      patient: req.user._id,
-      doctor: doctor._id,
+      Customer: req.user._id,
+      Provider: Provider._id,
     });
 
     res.status(201).json({
       status: "ok",
       message: "Specialist saved to your wishlist.",
-      doctor: doctor.toPublicDoctor(ratingStats),
+      Provider: Provider.toPublicProvider(ratingStats),
     });
   } catch (error) {
     if (
@@ -135,24 +135,24 @@ export const removeFromWishlist = async (
     return;
   }
 
-  const doctorId =
-    typeof req.params.doctorId === "string" ? req.params.doctorId.trim() : "";
+  const ProviderId =
+    typeof req.params.ProviderId === "string" ? req.params.ProviderId.trim() : "";
 
-  if (!mongoose.Types.ObjectId.isValid(doctorId)) {
+  if (!mongoose.Types.ObjectId.isValid(ProviderId)) {
     sendError(res, 404, "Specialist not found.");
     return;
   }
 
   try {
     await Wishlist.deleteOne({
-      patient: req.user._id,
-      doctor: doctorId,
+      Customer: req.user._id,
+      Provider: ProviderId,
     });
 
     res.status(200).json({
       status: "ok",
       message: "Removed specialist from your wishlist.",
-      doctorId,
+      ProviderId,
     });
   } catch {
     sendError(res, 500, "Failed to remove specialist from wishlist.");

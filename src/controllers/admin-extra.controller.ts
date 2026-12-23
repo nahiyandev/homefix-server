@@ -1,6 +1,6 @@
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
-import { Appointment } from "../models/appointment.model";
+import { Booking } from "../models/Booking.model";
 import { APPROVED_REVIEW_FILTER, Review } from "../models/review.model";
 import { Transaction } from "../models/transaction.model";
 import { User } from "../models/user.model";
@@ -32,13 +32,13 @@ export const exportAdminCsv = async (
 
   if (
     rawType !== "transactions" &&
-    rawType !== "appointments" &&
+    rawType !== "Bookings" &&
     rawType !== "users"
   ) {
     sendError(
       res,
       400,
-      "Export type must be 'transactions', 'appointments', or 'users'.",
+      "Export type must be 'transactions', 'Bookings', or 'users'.",
       "VALIDATION_ERROR"
     );
     return;
@@ -52,17 +52,17 @@ export const exportAdminCsv = async (
     if (rawType === "transactions") {
       const transactions = await Transaction.find({})
         .sort({ createdAt: -1 })
-        .populate("patient", "name email")
-        .populate("doctor", "name")
+        .populate("Customer", "name email")
+        .populate("Provider", "name")
         .lean();
 
       const rows = transactions.map((tx) => {
-        const patient = tx.patient as unknown as { name?: string } | null;
-        const doctor = tx.doctor as unknown as { name?: string } | null;
+        const Customer = tx.Customer as unknown as { name?: string } | null;
+        const Provider = tx.Provider as unknown as { name?: string } | null;
         return [
           new Date(tx.createdAt).toISOString().slice(0, 10),
-          patient?.name || "",
-          doctor?.name || "",
+          Customer?.name || "",
+          Provider?.name || "",
           tx.amount,
           tx.method,
           tx.gateway || tx.method,
@@ -74,8 +74,8 @@ export const exportAdminCsv = async (
       csv = toCsv(
         [
           "Date",
-          "Patient",
-          "Doctor",
+          "Customer",
+          "Provider",
           "Amount (BDT)",
           "Method",
           "Gateway",
@@ -84,16 +84,16 @@ export const exportAdminCsv = async (
         ],
         rows
       );
-    } else if (rawType === "appointments") {
-      const appointments = await Appointment.find({})
+    } else if (rawType === "Bookings") {
+      const Bookings = await Booking.find({})
         .sort({ createdAt: -1 })
-        .populate("patient", "name email")
-        .populate("doctor", "name department")
+        .populate("Customer", "name email")
+        .populate("Provider", "name department")
         .lean();
 
-      const rows = appointments.map((appt) => {
-        const patient = appt.patient as unknown as { name?: string } | null;
-        const doctor = appt.doctor as unknown as {
+      const rows = Bookings.map((appt) => {
+        const Customer = appt.Customer as unknown as { name?: string } | null;
+        const Provider = appt.Provider as unknown as {
           name?: string;
           department?: string;
         } | null;
@@ -101,9 +101,9 @@ export const exportAdminCsv = async (
           new Date(appt.date).toISOString().slice(0, 10),
           appt.slotTime,
           normalizeConsultationMode(appt.consultationMode),
-          patient?.name || "",
-          doctor?.name || "",
-          doctor?.department || "",
+          Customer?.name || "",
+          Provider?.name || "",
+          Provider?.department || "",
           appt.consultationFee,
           appt.status,
           appt.attendance || "Not Marked",
@@ -116,8 +116,8 @@ export const exportAdminCsv = async (
           "Date",
           "Slot Time",
           "Mode",
-          "Patient",
-          "Doctor",
+          "Customer",
+          "Provider",
           "Department",
           "Fee (BDT)",
           "Status",
@@ -161,7 +161,7 @@ export const exportAdminCsv = async (
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader(
       "Content-Disposition",
-      `attachment; filename="safecare-${rawType}-${today}.csv"`
+      `attachment; filename="HomeFix-${rawType}-${today}.csv"`
     );
     res.status(200).send(csv);
   } catch {
@@ -169,7 +169,7 @@ export const exportAdminCsv = async (
   }
 };
 
-export const getAdminDoctorPerformance = async (
+export const getAdminProviderPerformance = async (
   req: Request,
   res: Response
 ): Promise<void> => {
@@ -179,33 +179,33 @@ export const getAdminDoctorPerformance = async (
       : "revenue";
 
   try {
-    const doctors = await User.find({
+    const Providers = await User.find({
       role: "operator",
       isSuspended: { $ne: true },
     })
       .select("name email department clinic profileImage isVerified consultationFee")
       .lean();
 
-    const doctorIds = doctors.map((d) => d._id as mongoose.Types.ObjectId);
+    const ProviderIds = Providers.map((d) => d._id as mongoose.Types.ObjectId);
 
     const [apptAgg, txAgg, reviewAgg] =
-      doctorIds.length > 0
+      ProviderIds.length > 0
         ? await Promise.all([
-            Appointment.aggregate<{
+            Booking.aggregate<{
               _id: mongoose.Types.ObjectId;
-              totalAppointments: number;
+              totalBookings: number;
               completedCount: number;
-              uniquePatients: mongoose.Types.ObjectId[];
+              uniqueCustomers: mongoose.Types.ObjectId[];
             }>([
-              { $match: { doctor: { $in: doctorIds } } },
+              { $match: { Provider: { $in: ProviderIds } } },
               {
                 $group: {
-                  _id: "$doctor",
-                  totalAppointments: { $sum: 1 },
+                  _id: "$Provider",
+                  totalBookings: { $sum: 1 },
                   completedCount: {
                     $sum: { $cond: [{ $eq: ["$status", "Completed"] }, 1, 0] },
                   },
-                  uniquePatients: { $addToSet: "$patient" },
+                  uniqueCustomers: { $addToSet: "$Customer" },
                 },
               },
             ]),
@@ -215,13 +215,13 @@ export const getAdminDoctorPerformance = async (
             }>([
               {
                 $match: {
-                  doctor: { $in: doctorIds },
+                  Provider: { $in: ProviderIds },
                   status: "Paid",
                 },
               },
               {
                 $group: {
-                  _id: "$doctor",
+                  _id: "$Provider",
                   totalRevenue: { $sum: "$amount" },
                 },
               },
@@ -233,13 +233,13 @@ export const getAdminDoctorPerformance = async (
             }>([
               {
                 $match: {
-                  doctor: { $in: doctorIds },
+                  Provider: { $in: ProviderIds },
                   ...APPROVED_REVIEW_FILTER,
                 },
               },
               {
                 $group: {
-                  _id: "$doctor",
+                  _id: "$Provider",
                   averageRating: { $avg: "$rating" },
                   reviewCount: { $sum: 1 },
                 },
@@ -252,7 +252,7 @@ export const getAdminDoctorPerformance = async (
     const txMap = new Map(txAgg.map((r) => [String(r._id), r.totalRevenue]));
     const reviewMap = new Map(reviewAgg.map((r) => [String(r._id), r]));
 
-    const rows = doctors.map((doc) => {
+    const rows = Providers.map((doc) => {
       const id = String(doc._id);
       const appt = apptMap.get(id);
       const rev = reviewMap.get(id);
@@ -266,9 +266,9 @@ export const getAdminDoctorPerformance = async (
         ...(doc.clinic ? { clinic: doc.clinic } : {}),
         ...(doc.profileImage ? { profileImage: doc.profileImage } : {}),
         isVerified: Boolean(doc.isVerified),
-        totalAppointments: appt?.totalAppointments ?? 0,
+        totalBookings: appt?.totalBookings ?? 0,
         completedCount: appt?.completedCount ?? 0,
-        totalPatients: appt?.uniquePatients?.length ?? 0,
+        totalCustomers: appt?.uniqueCustomers?.length ?? 0,
         totalRevenue,
         averageRating:
           rev && rev.reviewCount > 0
@@ -291,9 +291,9 @@ export const getAdminDoctorPerformance = async (
         }
         return b.totalRevenue - a.totalRevenue;
       }
-      if (sortBy === "patients") {
-        if (b.totalPatients !== a.totalPatients) {
-          return b.totalPatients - a.totalPatients;
+      if (sortBy === "Customers") {
+        if (b.totalCustomers !== a.totalCustomers) {
+          return b.totalCustomers - a.totalCustomers;
         }
         return b.completedCount - a.completedCount;
       }
@@ -306,9 +306,9 @@ export const getAdminDoctorPerformance = async (
 
     res.status(200).json({
       status: "ok",
-      doctors: rows,
+      Providers: rows,
     });
   } catch {
-    sendError(res, 500, "Failed to load doctor performance report.");
+    sendError(res, 500, "Failed to load Provider performance report.");
   }
 };

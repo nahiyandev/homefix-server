@@ -15,7 +15,7 @@ const getStripeSecretKey = (): string => {
 
   if (key.startsWith("sk_live_")) {
     throw new Error(
-      "Live Stripe keys are not allowed in SafeCare. Configure a Stripe TEST key (sk_test_...)."
+      "Live Stripe keys are not allowed in HomeFix. Configure a Stripe TEST key (sk_test_...)."
     );
   }
 
@@ -33,7 +33,7 @@ const getStripeClient = (): Stripe => {
 
 export interface StripeInitParams {
   transactionId: string;
-  appointmentId: string;
+  BookingId: string;
   amount: number;
   productName: string;
   customerName: string;
@@ -68,11 +68,11 @@ export const initiateStripeCheckoutSession = async (
       },
     ],
     metadata: {
-      appointmentId: params.appointmentId,
+      BookingId: params.BookingId,
       transactionId: params.transactionId,
     },
-    success_url: `${env.clientUrl}/payment/success?appointmentId=${encodeURIComponent(params.appointmentId)}&gateway=stripe&session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${env.clientUrl}/payment/cancel?appointmentId=${encodeURIComponent(params.appointmentId)}`,
+    success_url: `${env.clientUrl}/payment/success?BookingId=${encodeURIComponent(params.BookingId)}&gateway=stripe&session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${env.clientUrl}/payment/cancel?BookingId=${encodeURIComponent(params.BookingId)}`,
   });
 
   if (!session.url) {
@@ -146,7 +146,7 @@ export const retrieveStripeCardLast4 = async (
   } catch (error) {
     // Non-fatal: never block payment finalization if card metadata lookup fails
     console.warn(
-      "[SafeCare Stripe] Could not retrieve card last4:",
+      "[HomeFix Stripe] Could not retrieve card last4:",
       error instanceof Error ? error.message : String(error)
     );
   }

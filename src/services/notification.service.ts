@@ -27,7 +27,7 @@ export const createNotification = async (
   } catch (error) {
     // Non-fatal: notification persistence must never break core booking/payment flows
     console.warn(
-      "[SafeCare Notification] Failed to create notification:",
+      "[HomeFix Notification] Failed to create notification:",
       error instanceof Error ? error.message : String(error)
     );
   }
@@ -58,7 +58,7 @@ export const notifyAdmins = async (
     );
   } catch (error) {
     console.warn(
-      "[SafeCare Notification] Failed to notify admins:",
+      "[HomeFix Notification] Failed to notify admins:",
       error instanceof Error ? error.message : String(error)
     );
   }

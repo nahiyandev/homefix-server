@@ -1,6 +1,6 @@
 export interface DailyMetricPoint {
   date: string;
-  appointments: number;
+  Bookings: number;
   revenue: number;
 }
 
@@ -25,17 +25,17 @@ export const getLastNDaysStartUtc = (days: number, now = new Date()): Date => {
 
 export const buildLastNDaysSeries = (
   days: number,
-  appointmentRows: DateCountRow[],
+  BookingRows: DateCountRow[],
   revenueRows: DateAmountRow[],
   now = new Date()
 ): DailyMetricPoint[] => {
   const start = getLastNDaysStartUtc(days, now);
-  const appointmentMap = new Map<string, number>();
+  const BookingMap = new Map<string, number>();
   const revenueMap = new Map<string, number>();
 
-  for (const row of appointmentRows) {
+  for (const row of BookingRows) {
     if (typeof row._id === "string") {
-      appointmentMap.set(row._id, row.count || 0);
+      BookingMap.set(row._id, row.count || 0);
     }
   }
 
@@ -51,7 +51,7 @@ export const buildLastNDaysSeries = (
     const key = dayDate.toISOString().slice(0, 10);
     series.push({
       date: key,
-      appointments: appointmentMap.get(key) ?? 0,
+      Bookings: BookingMap.get(key) ?? 0,
       revenue: revenueMap.get(key) ?? 0,
     });
   }

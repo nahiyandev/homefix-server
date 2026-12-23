@@ -1,74 +1,74 @@
 import { Router } from "express";
 import {
-  cancelMyAppointment,
-  createAppointment,
-  createAppointmentPrescription,
-  getAppointmentById,
-  getDoctorAppointments,
-  getMyAppointments,
-  updateAppointmentAttendance,
-  updateAppointmentStatus,
-} from "../controllers/appointment.controller";
+  cancelMyBooking,
+  createBooking,
+  createBookingPrescription,
+  getBookingById,
+  getProviderBookings,
+  getMyBookings,
+  updateBookingAttendance,
+  updateBookingStatus,
+} from "../controllers/Booking.controller";
 import { downloadConsultationNotesPdf } from "../controllers/notes.controller";
 import { authenticate, requireRole } from "../middleware/auth.middleware";
 
-const appointmentRouter = Router();
+const BookingRouter = Router();
 
-appointmentRouter.post(
+BookingRouter.post(
   "/",
   authenticate,
-  requireRole("patient"),
-  createAppointment
+  requireRole("Customer"),
+  createBooking
 );
 
-appointmentRouter.get(
+BookingRouter.get(
   "/mine",
   authenticate,
-  requireRole("patient"),
-  getMyAppointments
+  requireRole("Customer"),
+  getMyBookings
 );
 
-appointmentRouter.get(
-  "/doctor",
+BookingRouter.get(
+  "/Provider",
   authenticate,
   requireRole("operator"),
-  getDoctorAppointments
+  getProviderBookings
 );
 
-appointmentRouter.get("/:id", authenticate, getAppointmentById);
+BookingRouter.get("/:id", authenticate, getBookingById);
 
-appointmentRouter.patch(
+BookingRouter.patch(
   "/:id/cancel",
   authenticate,
-  requireRole("patient"),
-  cancelMyAppointment
+  requireRole("Customer"),
+  cancelMyBooking
 );
 
-appointmentRouter.patch(
+BookingRouter.patch(
   "/:id/status",
   authenticate,
   requireRole("operator", "admin"),
-  updateAppointmentStatus
+  updateBookingStatus
 );
 
-appointmentRouter.patch(
+BookingRouter.patch(
   "/:id/attendance",
   authenticate,
   requireRole("operator"),
-  updateAppointmentAttendance
+  updateBookingAttendance
 );
 
-appointmentRouter.get(
+BookingRouter.get(
   "/:id/notes-pdf",
   authenticate,
   downloadConsultationNotesPdf
 );
 
-appointmentRouter.post(
+BookingRouter.post(
   "/:id/prescription",
   authenticate,
   requireRole("operator"),
-  createAppointmentPrescription
+  createBookingPrescription
 );
 
-export default appointmentRouter;
+export default BookingRouter;

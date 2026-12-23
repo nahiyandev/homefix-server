@@ -7,9 +7,9 @@ export interface IMedicine {
 }
 
 export interface IPrescription extends Document {
-  appointment: mongoose.Types.ObjectId;
-  doctor: mongoose.Types.ObjectId;
-  patient: mongoose.Types.ObjectId;
+  Booking: mongoose.Types.ObjectId;
+  Provider: mongoose.Types.ObjectId;
+  Customer: mongoose.Types.ObjectId;
   medicines: IMedicine[];
   advice?: string;
   createdAt: Date;
@@ -38,20 +38,20 @@ const medicineSchema = new Schema<IMedicine>(
 
 const prescriptionSchema = new Schema<IPrescription>(
   {
-    appointment: {
+    Booking: {
       type: Schema.Types.ObjectId,
-      ref: "Appointment",
-      required: [true, "Appointment is required"],
+      ref: "Booking",
+      required: [true, "Booking is required"],
     },
-    doctor: {
+    Provider: {
       type: Schema.Types.ObjectId,
       ref: "User",
-      required: [true, "Doctor is required"],
+      required: [true, "Provider is required"],
     },
-    patient: {
+    Customer: {
       type: Schema.Types.ObjectId,
       ref: "User",
-      required: [true, "Patient is required"],
+      required: [true, "Customer is required"],
     },
     medicines: {
       type: [medicineSchema],

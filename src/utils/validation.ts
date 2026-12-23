@@ -2,7 +2,7 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UPPERCASE_REGEX = /[A-Z]/;
 const LOWERCASE_REGEX = /[a-z]/;
 
-export const ALLOWED_REGISTRATION_ROLES = ["patient", "operator"] as const;
+export const ALLOWED_REGISTRATION_ROLES = ["Customer", "operator"] as const;
 export type RegistrationRole = (typeof ALLOWED_REGISTRATION_ROLES)[number];
 
 export interface RegistrationValidationResult {
@@ -51,7 +51,7 @@ export const validateRegistrationInput = (
   const email =
     typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   const password = typeof body.password === "string" ? body.password : "";
-  const rawRole = typeof body.role === "string" ? body.role.trim().toLowerCase() : "patient";
+  const rawRole = typeof body.role === "string" ? body.role.trim().toLowerCase() : "Customer";
   const profileImage =
     typeof body.profileImage === "string" ? body.profileImage.trim() : "";
 
@@ -69,12 +69,12 @@ export const validateRegistrationInput = (
   }
 
   if (
-    rawRole !== "patient" &&
+    rawRole !== "Customer" &&
     rawRole !== "operator"
   ) {
     return {
       valid: false,
-      error: "Role must be either 'patient' or 'operator'.",
+      error: "Role must be either 'Customer' or 'operator'.",
     };
   }
 

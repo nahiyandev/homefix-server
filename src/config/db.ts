@@ -41,7 +41,7 @@ export const connectDatabase = async (
 
   if (!mongoUri) {
     const err = new Error(
-      "[SafeCare] Database connection failed: MONGODB_URI is not set in .env"
+      "[HomeFix] Database connection failed: MONGODB_URI is not set in .env"
     );
     console.error(err.message);
     if (exitOnFailure) {
@@ -52,11 +52,11 @@ export const connectDatabase = async (
 
   try {
     await mongoose.connect(mongoUri);
-    console.log("[SafeCare] Connected to MongoDB Atlas successfully.");
+    console.log("[HomeFix] Connected to MongoDB Atlas successfully.");
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(
-      `[SafeCare] Failed to connect to MongoDB Atlas: ${message}`
+      `[HomeFix] Failed to connect to MongoDB Atlas: ${message}`
     );
     if (exitOnFailure) {
       process.exit(1);

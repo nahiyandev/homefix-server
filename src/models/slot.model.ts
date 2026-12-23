@@ -4,7 +4,7 @@ export const SLOT_MODES = ["Online", "Offline", "In-Person"] as const;
 export type SlotMode = (typeof SLOT_MODES)[number];
 
 export interface ISlot extends Document {
-  doctor: mongoose.Types.ObjectId;
+  Provider: mongoose.Types.ObjectId;
   date: Date;
   startTime: string;
   endTime: string;
@@ -16,10 +16,10 @@ export interface ISlot extends Document {
 
 const slotSchema = new Schema<ISlot>(
   {
-    doctor: {
+    Provider: {
       type: Schema.Types.ObjectId,
       ref: "User",
-      required: [true, "Doctor is required"],
+      required: [true, "Provider is required"],
     },
     date: {
       type: Date,

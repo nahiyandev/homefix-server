@@ -8,10 +8,10 @@ import { authenticate, requireRole } from "../middleware/auth.middleware";
 
 const wishlistRouter = Router();
 
-wishlistRouter.use(authenticate, requireRole("patient"));
+wishlistRouter.use(authenticate, requireRole("Customer"));
 
 wishlistRouter.get("/", getMyWishlist);
-wishlistRouter.post("/:doctorId", addToWishlist);
-wishlistRouter.delete("/:doctorId", removeFromWishlist);
+wishlistRouter.post("/:ProviderId", addToWishlist);
+wishlistRouter.delete("/:ProviderId", removeFromWishlist);
 
 export default wishlistRouter;

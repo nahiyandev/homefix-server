@@ -1,22 +1,22 @@
 import { Router } from "express";
 import { getPublicDepartments } from "../controllers/department.controller";
 import {
-  getDoctorAvailabilityCalendar,
-  getDoctorById,
-  getDoctorPublicSlots,
-  getDoctors,
-  getFeaturedDoctors,
-} from "../controllers/doctor.controller";
-import { getDoctorReviews } from "../controllers/review.controller";
+  getProviderAvailabilityCalendar,
+  getProviderById,
+  getProviderPublicSlots,
+  getProviders,
+  getFeaturedProviders,
+} from "../controllers/Provider.controller";
+import { getProviderReviews } from "../controllers/review.controller";
 
-const doctorRouter = Router();
+const ProviderRouter = Router();
 
-doctorRouter.get("/", getDoctors);
-doctorRouter.get("/featured", getFeaturedDoctors);
-doctorRouter.get("/departments", getPublicDepartments);
-doctorRouter.get("/:id/availability", getDoctorAvailabilityCalendar);
-doctorRouter.get("/:id/slots", getDoctorPublicSlots);
-doctorRouter.get("/:id/reviews", getDoctorReviews);
-doctorRouter.get("/:id", getDoctorById);
+ProviderRouter.get("/", getProviders);
+ProviderRouter.get("/featured", getFeaturedProviders);
+ProviderRouter.get("/departments", getPublicDepartments);
+ProviderRouter.get("/:id/availability", getProviderAvailabilityCalendar);
+ProviderRouter.get("/:id/slots", getProviderPublicSlots);
+ProviderRouter.get("/:id/reviews", getProviderReviews);
+ProviderRouter.get("/:id", getProviderById);
 
-export default doctorRouter;
+export default ProviderRouter;

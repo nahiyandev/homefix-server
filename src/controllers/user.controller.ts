@@ -127,7 +127,7 @@ export const updateProfile = async (
           sendError(
             res,
             400,
-            "Please select one of the managed SafeCare departments."
+            "Please select one of the managed HomeFix departments."
           );
           return;
         }

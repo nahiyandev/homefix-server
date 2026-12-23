@@ -5,13 +5,13 @@ export const normalizeConsultationMode = (
   return "Offline";
 };
 
-export const buildAutoJitsiLink = (appointmentId: string): string => {
-  return `https://meet.jit.si/SafeCare-${appointmentId}`;
+export const buildAutoJitsiLink = (BookingId: string): string => {
+  return `https://meet.jit.si/HomeFix-${BookingId}`;
 };
 
 export const resolveConfirmedMeetingLink = (
   mode: string | undefined,
-  appointmentId: string,
+  BookingId: string,
   existingLink?: string
 ): string | undefined => {
   if (mode !== "Online") {
@@ -21,5 +21,5 @@ export const resolveConfirmedMeetingLink = (
   if (trimmed) {
     return trimmed;
   }
-  return buildAutoJitsiLink(appointmentId);
+  return buildAutoJitsiLink(BookingId);
 };

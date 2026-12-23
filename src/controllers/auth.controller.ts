@@ -85,7 +85,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
         sendError(
           res,
           400,
-          "Please select one of the managed SafeCare departments."
+          "Please select one of the managed HomeFix departments."
         );
         return;
       }
@@ -368,10 +368,10 @@ export const googleAuth = async (
     if (!user) {
       const generatedPassword = `${crypto.randomBytes(24).toString("hex")}Aa1`;
       user = await User.create({
-        name: payload.name?.trim() || email.split("@")[0] || "SafeCare User",
+        name: payload.name?.trim() || email.split("@")[0] || "HomeFix User",
         email,
         password: generatedPassword,
-        role: "patient",
+        role: "Customer",
         ...(payload.picture ? { profileImage: payload.picture } : {}),
       });
     } else if (user.isSuspended) {

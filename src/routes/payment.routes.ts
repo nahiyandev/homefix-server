@@ -18,35 +18,35 @@ const paymentRouter = Router();
 paymentRouter.get(
   "/mine",
   authenticate,
-  requireRole("patient"),
+  requireRole("Customer"),
   getMyPayments
 );
 
 paymentRouter.get(
-  "/:appointmentId/invoice",
+  "/:BookingId/invoice",
   authenticate,
-  requireRole("patient"),
+  requireRole("Customer"),
   downloadPaymentInvoice
 );
 
 paymentRouter.post(
-  "/:appointmentId/finalize",
+  "/:BookingId/finalize",
   authenticate,
-  requireRole("patient"),
+  requireRole("Customer"),
   finalizeStripePayment
 );
 
 paymentRouter.post(
   "/initiate",
   authenticate,
-  requireRole("patient"),
+  requireRole("Customer"),
   initiatePayment
 );
 
 paymentRouter.post(
   "/mfs/initiate",
   authenticate,
-  requireRole("patient"),
+  requireRole("Customer"),
   initiateMfsPayment
 );
 

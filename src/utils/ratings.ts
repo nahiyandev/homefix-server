@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
 import { APPROVED_REVIEW_FILTER, Review } from "../models/review.model";
 
-export interface DoctorRatingStats {
+export interface ProviderRatingStats {
   averageRating: number | null;
   reviewCount: number;
 }
@@ -12,20 +12,20 @@ interface RatingAggRow {
   reviewCount: number;
 }
 
-export const getDoctorRatingStatsMap = async (
-  doctorIds: mongoose.Types.ObjectId[]
-): Promise<Map<string, DoctorRatingStats>> => {
-  const result = new Map<string, DoctorRatingStats>();
+export const getProviderRatingStatsMap = async (
+  ProviderIds: mongoose.Types.ObjectId[]
+): Promise<Map<string, ProviderRatingStats>> => {
+  const result = new Map<string, ProviderRatingStats>();
 
-  if (doctorIds.length === 0) {
+  if (ProviderIds.length === 0) {
     return result;
   }
 
   const rows = await Review.aggregate<RatingAggRow>([
-    { $match: { doctor: { $in: doctorIds }, ...APPROVED_REVIEW_FILTER } },
+    { $match: { Provider: { $in: ProviderIds }, ...APPROVED_REVIEW_FILTER } },
     {
       $group: {
-        _id: "$doctor",
+        _id: "$Provider",
         averageRating: { $avg: "$rating" },
         reviewCount: { $sum: 1 },
       },
@@ -42,9 +42,9 @@ export const getDoctorRatingStatsMap = async (
   return result;
 };
 
-export const getSingleDoctorRatingStats = async (
-  doctorId: mongoose.Types.ObjectId
-): Promise<DoctorRatingStats> => {
-  const map = await getDoctorRatingStatsMap([doctorId]);
-  return map.get(String(doctorId)) ?? { averageRating: null, reviewCount: 0 };
+export const getSingleProviderRatingStats = async (
+  ProviderId: mongoose.Types.ObjectId
+): Promise<ProviderRatingStats> => {
+  const map = await getProviderRatingStatsMap([ProviderId]);
+  return map.get(String(ProviderId)) ?? { averageRating: null, reviewCount: 0 };
 };

@@ -1,9 +1,9 @@
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
-import { Appointment } from "../models/appointment.model";
+import { Booking } from "../models/Booking.model";
 import { Transaction } from "../models/transaction.model";
 import { USER_ROLES, User, type UserRole } from "../models/user.model";
-import { sendDoctorVerifiedEmail } from "../services/email.service";
+import { sendProviderVerifiedEmail } from "../services/email.service";
 import { createNotification } from "../services/notification.service";
 import type { AuthenticatedRequest } from "../types/auth-request";
 import {
@@ -42,12 +42,12 @@ export const getAdminAnalytics = async (
 
     const [
       roleAgg,
-      totalVerifiedDoctors,
+      totalVerifiedProviders,
       pendingVerifications,
       apptAgg,
       topSpecialtiesAgg,
-      unpaidAppointments,
-      specialtiesByDoctorAgg,
+      unpaidBookings,
+      specialtiesByProviderAgg,
       paidTxTotalAgg,
       dailyAppt30dRows,
       dailyRevenue30dRows,
@@ -62,16 +62,16 @@ export const getAdminAnalytics = async (
         isSuspended: { $ne: true },
       }),
       User.countDocuments(PENDING_OPERATOR_BASE_FILTER),
-      Appointment.aggregate<{
-        totalAppointments: number;
-        activeAppointments: number;
+      Booking.aggregate<{
+        totalBookings: number;
+        activeBookings: number;
         totalRevenue: number;
       }>([
         {
           $group: {
             _id: null,
-            totalAppointments: { $sum: 1 },
-            activeAppointments: {
+            totalBookings: { $sum: 1 },
+            activeBookings: {
               $sum: {
                 $cond: [
                   { $in: ["$status", ["Pending", "Confirmed", "In-Progress"]] },
@@ -99,30 +99,30 @@ export const getAdminAnalytics = async (
         {
           $project: {
             _id: 0,
-            totalAppointments: 1,
-            activeAppointments: 1,
+            totalBookings: 1,
+            activeBookings: 1,
             totalRevenue: 1,
           },
         },
       ]),
-      Appointment.aggregate<{ department: string; count: number }>([
+      Booking.aggregate<{ department: string; count: number }>([
         {
           $lookup: {
             from: "users",
-            localField: "doctor",
+            localField: "Provider",
             foreignField: "_id",
-            as: "doctorInfo",
+            as: "ProviderInfo",
           },
         },
-        { $unwind: "$doctorInfo" },
+        { $unwind: "$ProviderInfo" },
         {
           $match: {
-            "doctorInfo.department": { $exists: true, $nin: [null, ""] },
+            "ProviderInfo.department": { $exists: true, $nin: [null, ""] },
           },
         },
         {
           $group: {
-            _id: "$doctorInfo.department",
+            _id: "$ProviderInfo.department",
             count: { $sum: 1 },
           },
         },
@@ -136,11 +136,11 @@ export const getAdminAnalytics = async (
           },
         },
       ]),
-      Appointment.countDocuments({
+      Booking.countDocuments({
         status: { $ne: "Cancelled" },
         paymentStatus: { $ne: "Paid" },
       }),
-      User.aggregate<{ department: string; doctorCount: number }>([
+      User.aggregate<{ department: string; ProviderCount: number }>([
         {
           $match: {
             role: "operator",
@@ -152,16 +152,16 @@ export const getAdminAnalytics = async (
         {
           $group: {
             _id: "$department",
-            doctorCount: { $sum: 1 },
+            ProviderCount: { $sum: 1 },
           },
         },
-        { $sort: { doctorCount: -1, _id: 1 } },
+        { $sort: { ProviderCount: -1, _id: 1 } },
         { $limit: 8 },
         {
           $project: {
             _id: 0,
             department: "$_id",
-            doctorCount: 1,
+            ProviderCount: 1,
           },
         },
       ]),
@@ -175,7 +175,7 @@ export const getAdminAnalytics = async (
         },
         { $project: { _id: 0, totalPaidRevenue: 1 } },
       ]),
-      Appointment.aggregate<DateCountRow>([
+      Booking.aggregate<DateCountRow>([
         { $match: { createdAt: { $gte: thirtyDaysStart } } },
         {
           $group: {
@@ -205,7 +205,7 @@ export const getAdminAnalytics = async (
     ]);
 
     const usersByRole: Record<UserRole, number> = {
-      patient: 0,
+      Customer: 0,
       operator: 0,
       admin: 0,
     };
@@ -217,11 +217,11 @@ export const getAdminAnalytics = async (
     }
 
     const totalUsers =
-      usersByRole.patient + usersByRole.operator + usersByRole.admin;
+      usersByRole.Customer + usersByRole.operator + usersByRole.admin;
 
     const apptStats = apptAgg[0] ?? {
-      totalAppointments: 0,
-      activeAppointments: 0,
+      totalBookings: 0,
+      activeBookings: 0,
       totalRevenue: 0,
     };
 
@@ -238,17 +238,17 @@ export const getAdminAnalytics = async (
       analytics: {
         totalUsers,
         usersByRole,
-        totalDoctors: usersByRole.operator,
-        totalVerifiedDoctors,
+        totalProviders: usersByRole.operator,
+        totalVerifiedProviders,
         pendingVerifications,
-        unpaidAppointments,
-        totalAppointments: apptStats.totalAppointments,
-        activeAppointments: apptStats.activeAppointments,
+        unpaidBookings,
+        totalBookings: apptStats.totalBookings,
+        activeBookings: apptStats.activeBookings,
         totalRevenue: totalPaidRevenue,
         totalPaidRevenue,
         completedRevenue: apptStats.totalRevenue,
         topSpecialties: topSpecialtiesAgg,
-        specialtiesByDoctorCount: specialtiesByDoctorAgg,
+        specialtiesByProviderCount: specialtiesByProviderAgg,
         dailySeries30d,
       },
     });
@@ -257,7 +257,7 @@ export const getAdminAnalytics = async (
   }
 };
 
-export const getPendingDoctors = async (
+export const getPendingProviders = async (
   req: Request,
   res: Response
 ): Promise<void> => {
@@ -293,14 +293,14 @@ export const getPendingDoctors = async (
       });
     }
 
-    const [doctors, totalItems] = await Promise.all([
+    const [Providers, totalItems] = await Promise.all([
       User.find(filter).sort({ createdAt: -1 }).skip(skip).limit(pageSize),
       User.countDocuments(filter),
     ]);
 
     res.status(200).json(
       buildPaginatedResponse(
-        doctors.map((doc) => ({
+        Providers.map((doc) => ({
           id: String(doc._id),
           name: doc.name,
           email: doc.email,
@@ -328,17 +328,17 @@ export const getPendingDoctors = async (
       )
     );
   } catch {
-    sendError(res, 500, "Failed to load pending doctor verifications.");
+    sendError(res, 500, "Failed to load pending Provider verifications.");
   }
 };
 
-export const verifyDoctor = async (
+export const verifyProvider = async (
   req: Request,
   res: Response
 ): Promise<void> => {
   const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
   if (!mongoose.Types.ObjectId.isValid(id)) {
-    sendError(res, 404, "Doctor account not found.");
+    sendError(res, 404, "Provider account not found.");
     return;
   }
 
@@ -361,12 +361,12 @@ export const verifyDoctor = async (
     const target = await User.findById(id);
 
     if (!target) {
-      sendError(res, 404, "Doctor account not found.");
+      sendError(res, 404, "Provider account not found.");
       return;
     }
 
     if (target.role !== "operator") {
-      sendError(res, 400, "Only operator (doctor) accounts can be verified.");
+      sendError(res, 400, "Only operator (Provider) accounts can be verified.");
       return;
     }
 
@@ -383,20 +383,20 @@ export const verifyDoctor = async (
     await Promise.all([
       createNotification({
         recipient: target._id as mongoose.Types.ObjectId,
-        type: "doctor_verified",
+        type: "Provider_verified",
         title: body.verified
-          ? "Doctor Account Verified"
+          ? "Provider Account Verified"
           : "Verification Request Update",
         message: body.verified
-          ? "Congratulations! Your specialist profile is now verified and visible to patients."
+          ? "Congratulations! Your specialist profile is now verified and visible to Customers."
           : `Your verification request was not approved: ${target.rejectionReason}`,
         link: "/dashboard/operator",
       }),
       ...(body.verified && target.email
         ? [
-            sendDoctorVerifiedEmail({
+            sendProviderVerifiedEmail({
               to: target.email,
-              doctorName: target.name,
+              ProviderName: target.name,
             }),
           ]
         : []),
@@ -490,7 +490,7 @@ export const updateUserRole = async (
     typeof body.role === "string" ? body.role.trim().toLowerCase() : "";
 
   if (!USER_ROLES.includes(nextRole as UserRole)) {
-    sendError(res, 400, "Role must be 'patient', 'operator', or 'admin'.");
+    sendError(res, 400, "Role must be 'Customer', 'operator', or 'admin'.");
     return;
   }
 
@@ -508,20 +508,20 @@ export const updateUserRole = async (
     await Promise.all([
       createNotification({
         recipient: target._id as mongoose.Types.ObjectId,
-        type: "doctor_verified",
+        type: "Provider_verified",
         title: body.verified
-          ? "Doctor Account Verified"
+          ? "Provider Account Verified"
           : "Verification Request Update",
         message: body.verified
-          ? "Congratulations! Your specialist profile is now verified and visible to patients."
+          ? "Congratulations! Your specialist profile is now verified and visible to Customers."
           : `Your verification request was not approved: ${target.rejectionReason}`,
         link: "/dashboard/operator",
       }),
       ...(body.verified && target.email
         ? [
-            sendDoctorVerifiedEmail({
+            sendProviderVerifiedEmail({
               to: target.email,
-              doctorName: target.name,
+              ProviderName: target.name,
             }),
           ]
         : []),
@@ -636,21 +636,21 @@ export const getAdminTransactions = async (
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(pageSize)
-        .populate("patient", "name"),
+        .populate("Customer", "name"),
       Transaction.countDocuments(filter),
     ]);
 
     res.status(200).json(
       buildPaginatedResponse(
         transactions.map((tx) => {
-          const patientObj = tx.patient as unknown as
+          const CustomerObj = tx.Customer as unknown as
             | { _id: mongoose.Types.ObjectId; name?: string }
             | mongoose.Types.ObjectId
             | null;
-          const patientName =
-            patientObj && typeof patientObj === "object" && "name" in patientObj
-              ? patientObj.name || "Unknown Patient"
-              : "Unknown Patient";
+          const CustomerName =
+            CustomerObj && typeof CustomerObj === "object" && "name" in CustomerObj
+              ? CustomerObj.name || "Unknown Customer"
+              : "Unknown Customer";
 
           const resolvedGateway =
             tx.gateway ||
@@ -664,8 +664,8 @@ export const getAdminTransactions = async (
 
           return {
             id: String(tx._id),
-            ...(tx.appointment ? { appointment: String(tx.appointment) } : {}),
-            patientName,
+            ...(tx.Booking ? { Booking: String(tx.Booking) } : {}),
+            CustomerName,
             amount: tx.amount,
             method: tx.method,
             gateway: resolvedGateway,
@@ -696,7 +696,7 @@ export const getAdminTransactions = async (
   }
 };
 
-interface AdminAppointmentAggRow {
+interface AdminBookingAggRow {
   _id: mongoose.Types.ObjectId;
   date: Date;
   slotTime: string;
@@ -706,13 +706,13 @@ interface AdminAppointmentAggRow {
   transactionId?: string;
   reason?: string;
   createdAt: Date;
-  patientInfo?: {
+  CustomerInfo?: {
     _id: mongoose.Types.ObjectId;
     name?: string;
     email?: string;
     phone?: string;
   };
-  doctorInfo?: {
+  ProviderInfo?: {
     _id: mongoose.Types.ObjectId;
     name?: string;
     department?: string;
@@ -728,7 +728,7 @@ const ADMIN_STATUS_MAP: Record<string, string> = {
   cancelled: "Cancelled",
 };
 
-export const getAdminAppointments = async (
+export const getAdminBookings = async (
   req: Request,
   res: Response
 ): Promise<void> => {
@@ -742,7 +742,7 @@ export const getAdminAppointments = async (
 
     const statusParam = getQueryString(req.query.status).toLowerCase();
     const dateParam = getQueryString(req.query.date);
-    const doctorParam = getQueryString(req.query.doctor);
+    const ProviderParam = getQueryString(req.query.Provider);
     const search = getQueryString(req.query.search);
 
     const baseMatch: Record<string, unknown> = {};
@@ -770,12 +770,12 @@ export const getAdminAppointments = async (
       baseMatch.date = { $gte: start, $lt: end };
     }
 
-    if (doctorParam && doctorParam.toLowerCase() !== "all") {
-      if (!mongoose.Types.ObjectId.isValid(doctorParam)) {
-        sendError(res, 400, "Invalid doctor ID filter.");
+    if (ProviderParam && ProviderParam.toLowerCase() !== "all") {
+      if (!mongoose.Types.ObjectId.isValid(ProviderParam)) {
+        sendError(res, 400, "Invalid Provider ID filter.");
         return;
       }
-      baseMatch.doctor = new mongoose.Types.ObjectId(doctorParam);
+      baseMatch.Provider = new mongoose.Types.ObjectId(ProviderParam);
     }
 
     const pipeline: mongoose.PipelineStage[] = [
@@ -783,30 +783,30 @@ export const getAdminAppointments = async (
       {
         $lookup: {
           from: "users",
-          localField: "patient",
+          localField: "Customer",
           foreignField: "_id",
-          as: "patientInfo",
+          as: "CustomerInfo",
           pipeline: [{ $project: { name: 1, email: 1, phone: 1 } }],
         },
       },
       {
         $lookup: {
           from: "users",
-          localField: "doctor",
+          localField: "Provider",
           foreignField: "_id",
-          as: "doctorInfo",
+          as: "ProviderInfo",
           pipeline: [{ $project: { name: 1, department: 1, clinic: 1 } }],
         },
       },
       {
         $unwind: {
-          path: "$patientInfo",
+          path: "$CustomerInfo",
           preserveNullAndEmptyArrays: true,
         },
       },
       {
         $unwind: {
-          path: "$doctorInfo",
+          path: "$ProviderInfo",
           preserveNullAndEmptyArrays: true,
         },
       },
@@ -816,7 +816,7 @@ export const getAdminAppointments = async (
       const regex = new RegExp(escapeRegex(search), "i");
       pipeline.push({
         $match: {
-          $or: [{ "patientInfo.name": regex }, { "doctorInfo.name": regex }],
+          $or: [{ "CustomerInfo.name": regex }, { "ProviderInfo.name": regex }],
         },
       });
     }
@@ -832,8 +832,8 @@ export const getAdminAppointments = async (
       },
     });
 
-    const [facetResult] = await Appointment.aggregate<{
-      data: AdminAppointmentAggRow[];
+    const [facetResult] = await Booking.aggregate<{
+      data: AdminBookingAggRow[];
       total: Array<{ count: number }>;
     }>(pipeline);
 
@@ -844,24 +844,24 @@ export const getAdminAppointments = async (
       buildPaginatedResponse(
         rows.map((row) => ({
           id: String(row._id),
-          patient: row.patientInfo
+          Customer: row.CustomerInfo
             ? {
-                id: String(row.patientInfo._id),
-                name: row.patientInfo.name || "Unknown Patient",
-                ...(row.patientInfo.email
-                  ? { email: row.patientInfo.email }
+                id: String(row.CustomerInfo._id),
+                name: row.CustomerInfo.name || "Unknown Customer",
+                ...(row.CustomerInfo.email
+                  ? { email: row.CustomerInfo.email }
                   : {}),
               }
             : null,
-          doctor: row.doctorInfo
+          Provider: row.ProviderInfo
             ? {
-                id: String(row.doctorInfo._id),
-                name: row.doctorInfo.name || "Unknown Specialist",
-                ...(row.doctorInfo.department
-                  ? { department: row.doctorInfo.department }
+                id: String(row.ProviderInfo._id),
+                name: row.ProviderInfo.name || "Unknown Specialist",
+                ...(row.ProviderInfo.department
+                  ? { department: row.ProviderInfo.department }
                   : {}),
-                ...(row.doctorInfo.clinic
-                  ? { clinic: row.doctorInfo.clinic }
+                ...(row.ProviderInfo.clinic
+                  ? { clinic: row.ProviderInfo.clinic }
                   : {}),
               }
             : null,
@@ -879,6 +879,6 @@ export const getAdminAppointments = async (
       )
     );
   } catch {
-    sendError(res, 500, "Failed to load appointments.");
+    sendError(res, 500, "Failed to load Bookings.");
   }
 };

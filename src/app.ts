@@ -5,14 +5,14 @@ import { sendError } from "./utils/http-error";
 import adminRouter from "./routes/admin.routes";
 import aiRouter from "./routes/ai.routes";
 import analyticsRouter from "./routes/analytics.routes";
-import appointmentRouter from "./routes/appointment.routes";
+import BookingRouter from "./routes/Booking.routes";
 import authRouter from "./routes/auth.routes";
 import contactRouter from "./routes/contact.routes";
-import { sendAppointmentReminders } from "./controllers/cron.controller";
+import { sendBookingReminders } from "./controllers/cron.controller";
 import { getPublicDepartments } from "./controllers/department.controller";
 import { handleStripeWebhook } from "./controllers/payment.controller";
 import { getPublicSettings } from "./controllers/settings.controller";
-import doctorRouter from "./routes/doctor.routes";
+import ProviderRouter from "./routes/Provider.routes";
 import healthRouter from "./routes/health.routes";
 import notificationRouter from "./routes/notification.routes";
 import operatorRouter from "./routes/operator.routes";
@@ -55,13 +55,13 @@ app.use(express.urlencoded({ extended: true }));
 
 app.use(healthRouter);
 app.use("/api/auth", authRouter);
-app.use("/api/doctors", doctorRouter);
+app.use("/api/Providers", ProviderRouter);
 app.get("/api/departments", getPublicDepartments);
 app.get("/api/settings/public", getPublicSettings);
 app.use("/api/reviews", reviewRouter);
 app.use("/api/users", userRouter);
 app.use("/api/upload", uploadRouter);
-app.use("/api/appointments", appointmentRouter);
+app.use("/api/Bookings", BookingRouter);
 app.use("/api/payments", paymentRouter);
 app.use("/api/slots", slotRouter);
 app.use("/api/operator", operatorRouter);
@@ -72,7 +72,7 @@ app.use("/api/ai", aiRouter);
 app.use("/api/wishlist", wishlistRouter);
 app.use("/api/notifications", notificationRouter);
 app.use("/api/records", recordRouter);
-app.get("/api/cron/reminders", sendAppointmentReminders);
+app.get("/api/cron/reminders", sendBookingReminders);
 
 // JSON 404 handler for any unmatched route
 app.use((_req: Request, res: Response) => {
@@ -106,7 +106,7 @@ app.use(
     }
 
     if (env.nodeEnv !== "production" && err instanceof Error) {
-      console.error("[SafeCare Error]", err.message);
+      console.error("[HomeFix Error]", err.message);
     }
 
     sendError(res, 500, "Internal server error.", "INTERNAL_ERROR");

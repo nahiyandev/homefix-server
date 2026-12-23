@@ -4,7 +4,7 @@ import type { Response } from "express";
 import mongoose from "mongoose";
 import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont } from "pdf-lib";
 import QRCode from "qrcode";
-import { Appointment } from "../models/appointment.model";
+import { Booking } from "../models/Booking.model";
 import { SiteSettings } from "../models/settings.model";
 import { Transaction } from "../models/transaction.model";
 import type { AuthenticatedRequest } from "../types/auth-request";
@@ -97,8 +97,8 @@ const hexRgb = (hex: string) => {
 
 const loadInvoiceLogoBytes = (): Buffer | null => {
   const candidates = [
-    path.resolve(process.cwd(), "assets", "safecare-logo-white.png"),
-    path.resolve(__dirname, "../../assets/safecare-logo-white.png"),
+    path.resolve(process.cwd(), "assets", "HomeFix-logo-white.png"),
+    path.resolve(__dirname, "../../assets/HomeFix-logo-white.png"),
   ];
 
   for (const filePath of candidates) {
@@ -123,87 +123,87 @@ export const downloadPaymentInvoice = async (
     return;
   }
 
-  const appointmentId =
-    typeof req.params.appointmentId === "string"
-      ? req.params.appointmentId.trim()
+  const BookingId =
+    typeof req.params.BookingId === "string"
+      ? req.params.BookingId.trim()
       : "";
 
-  if (!mongoose.Types.ObjectId.isValid(appointmentId)) {
-    sendError(res, 404, "Appointment not found.");
+  if (!mongoose.Types.ObjectId.isValid(BookingId)) {
+    sendError(res, 404, "Booking not found.");
     return;
   }
 
   try {
-    const [appointment, siteSettings] = await Promise.all([
-      Appointment.findById(appointmentId)
-        .populate("patient", "name email phone")
+    const [Booking, siteSettings] = await Promise.all([
+      Booking.findById(BookingId)
+        .populate("Customer", "name email phone")
         .populate(
-          "doctor",
+          "Provider",
           "name department clinic location licenseNumber experienceYears"
         ),
       SiteSettings.findOne({ key: "default" }).lean(),
     ]);
 
-    if (!appointment) {
-      sendError(res, 404, "Appointment not found.");
+    if (!Booking) {
+      sendError(res, 404, "Booking not found.");
       return;
     }
 
-    const patientObj = appointment.patient as unknown as PopulatedUser | null;
-    const doctorObj = appointment.doctor as unknown as PopulatedUser | null;
-    const ownerId = patientObj
-      ? String(patientObj._id)
-      : String(appointment.patient);
+    const CustomerObj = Booking.Customer as unknown as PopulatedUser | null;
+    const ProviderObj = Booking.Provider as unknown as PopulatedUser | null;
+    const ownerId = CustomerObj
+      ? String(CustomerObj._id)
+      : String(Booking.Customer);
 
     if (ownerId !== String(req.user._id)) {
-      sendError(res, 404, "Appointment not found.");
+      sendError(res, 404, "Booking not found.");
       return;
     }
 
-    if (appointment.paymentStatus !== "Paid") {
+    if (Booking.paymentStatus !== "Paid") {
       sendError(
         res,
         400,
-        "Invoice download is only available for paid appointments."
+        "Invoice download is only available for paid Bookings."
       );
       return;
     }
 
     const transaction = await Transaction.findOne({
-      appointment: appointment._id,
+      Booking: Booking._id,
       status: "Paid",
     }).sort({ createdAt: -1 });
 
     const transactionId =
       transaction?.transactionId ||
-      appointment.transactionId ||
-      `SC-${String(appointment._id).slice(-8).toUpperCase()}`;
+      Booking.transactionId ||
+      `SC-${String(Booking._id).slice(-8).toUpperCase()}`;
     const invoiceNumber = deriveInvoiceNumber(transactionId);
     const paymentMethod = formatPaymentMethodLabel(transaction?.method);
     const cardSuffix = transaction?.cardLast4 || MISSING_PLACEHOLDER;
     const paymentMethodDisplay = `${paymentMethod} \u2022\u2022\u2022\u2022 ${cardSuffix}`;
-    const paymentDate = transaction?.createdAt || appointment.createdAt;
+    const paymentDate = transaction?.createdAt || Booking.createdAt;
     const amountPaid =
       typeof transaction?.amount === "number"
         ? transaction.amount
-        : appointment.consultationFee;
+        : Booking.consultationFee;
     const consultationFee =
-      typeof appointment.consultationFee === "number" &&
-      appointment.consultationFee > 0
-        ? appointment.consultationFee
+      typeof Booking.consultationFee === "number" &&
+      Booking.consultationFee > 0
+        ? Booking.consultationFee
         : amountPaid;
 
     const officeAddress = displayValue(siteSettings?.officeAddress);
     const officePhone = displayValue(siteSettings?.officePhone);
     const officeEmail = displayValue(siteSettings?.officeEmail);
 
-    const doctorBmdc = displayValue(doctorObj?.licenseNumber);
-    const doctorExperience =
-      typeof doctorObj?.experienceYears === "number"
-        ? `${doctorObj.experienceYears} ${doctorObj.experienceYears === 1 ? "year" : "years"}`
+    const ProviderBmdc = displayValue(ProviderObj?.licenseNumber);
+    const ProviderExperience =
+      typeof ProviderObj?.experienceYears === "number"
+        ? `${ProviderObj.experienceYears} ${ProviderObj.experienceYears === 1 ? "year" : "years"}`
         : MISSING_PLACEHOLDER;
 
-    const safeFileName = `SafeCare-Invoice-${transactionId.replace(/[^a-zA-Z0-9_-]/g, "")}.pdf`;
+    const safeFileName = `HomeFix-Invoice-${transactionId.replace(/[^a-zA-Z0-9_-]/g, "")}.pdf`;
 
     // Build A4 PDF with pdf-lib (pure JS, built-in Helvetica StandardFonts)
     const pdfDoc = await PDFDocument.create();
@@ -305,13 +305,13 @@ export const downloadPaymentInvoice = async (
       } catch (logoError) {
         // Fallback: generate invoice without logo instead of failing with 500
         console.warn(
-          "[SafeCare Invoice] Could not embed header logo:",
+          "[HomeFix Invoice] Could not embed header logo:",
           logoError instanceof Error ? logoError.message : String(logoError)
         );
       }
     }
 
-    drawTextTop("SafeCare", brandTextX, 28, {
+    drawTextTop("HomeFix", brandTextX, 28, {
       font: fontBold,
       size: 24,
       color: colorWhite,
@@ -408,7 +408,7 @@ export const downloadPaymentInvoice = async (
 
     y += 10;
 
-    // Patient & Specialist cards side by side with light background
+    // Customer & Specialist cards side by side with light background
     const cardTop = y;
     const cardHeight = 114;
     const leftCardX = 48;
@@ -435,15 +435,15 @@ export const downloadPaymentInvoice = async (
       borderWidth: 1,
     });
 
-    // Left card: Patient Details
+    // Left card: Customer Details
     let leftY = cardTop + 12;
-    drawTextTop("Patient Details", leftCardX + 12, leftY, {
+    drawTextTop("Customer Details", leftCardX + 12, leftY, {
       font: fontBold,
       size: 10,
       color: colorTealDark,
     });
     leftY += 18;
-    drawTextTop(displayValue(patientObj?.name || req.user.name), leftCardX + 12, leftY, {
+    drawTextTop(displayValue(CustomerObj?.name || req.user.name), leftCardX + 12, leftY, {
       font: fontBold,
       size: 10,
       color: colorSlate900,
@@ -451,7 +451,7 @@ export const downloadPaymentInvoice = async (
     });
     leftY += 15;
     drawTextTop(
-      `Email: ${displayValue(patientObj?.email || req.user.email)}`,
+      `Email: ${displayValue(CustomerObj?.email || req.user.email)}`,
       leftCardX + 12,
       leftY,
       {
@@ -463,7 +463,7 @@ export const downloadPaymentInvoice = async (
     );
     leftY += 14;
     drawTextTop(
-      `Phone: ${displayValue(patientObj?.phone)}`,
+      `Phone: ${displayValue(CustomerObj?.phone)}`,
       leftCardX + 12,
       leftY,
       {
@@ -482,7 +482,7 @@ export const downloadPaymentInvoice = async (
       color: colorTealDark,
     });
     rightY += 18;
-    drawTextTop(displayValue(doctorObj?.name), rightCardX + 12, rightY, {
+    drawTextTop(displayValue(ProviderObj?.name), rightCardX + 12, rightY, {
       font: fontBold,
       size: 10,
       color: colorSlate900,
@@ -490,7 +490,7 @@ export const downloadPaymentInvoice = async (
     });
     rightY += 15;
     drawTextTop(
-      `Department: ${displayValue(doctorObj?.department)}`,
+      `Department: ${displayValue(ProviderObj?.department)}`,
       rightCardX + 12,
       rightY,
       {
@@ -502,7 +502,7 @@ export const downloadPaymentInvoice = async (
     );
     rightY += 13.5;
     drawTextTop(
-      `BMDC No: ${doctorBmdc}  |  Exp: ${doctorExperience}`,
+      `BMDC No: ${ProviderBmdc}  |  Exp: ${ProviderExperience}`,
       rightCardX + 12,
       rightY,
       {
@@ -514,7 +514,7 @@ export const downloadPaymentInvoice = async (
     );
     rightY += 13.5;
     drawTextTop(
-      `Clinic: ${displayValue(doctorObj?.clinic)}`,
+      `Clinic: ${displayValue(ProviderObj?.clinic)}`,
       rightCardX + 12,
       rightY,
       {
@@ -526,7 +526,7 @@ export const downloadPaymentInvoice = async (
     );
     rightY += 13.5;
     drawTextTop(
-      `Location: ${displayValue(doctorObj?.location)}`,
+      `Location: ${displayValue(ProviderObj?.location)}`,
       rightCardX + 12,
       rightY,
       {
@@ -561,7 +561,7 @@ export const downloadPaymentInvoice = async (
       size: 9.5,
       color: colorWhite,
     });
-    drawTextTop("Appointment Date", 258, y + 9, {
+    drawTextTop("Booking Date", 258, y + 9, {
       font: fontBold,
       size: 9.5,
       color: colorWhite,
@@ -593,7 +593,7 @@ export const downloadPaymentInvoice = async (
     });
 
     drawTextTop(
-      `Consultation \u2014 ${displayValue(doctorObj?.department)}`,
+      `Consultation \u2014 ${displayValue(ProviderObj?.department)}`,
       60,
       y + 12,
       {
@@ -603,13 +603,13 @@ export const downloadPaymentInvoice = async (
         width: 190,
       }
     );
-    drawTextTop(formatDisplayDate(appointment.date), 258, y + 12, {
+    drawTextTop(formatDisplayDate(Booking.date), 258, y + 12, {
       font: fontRegular,
       size: 9.5,
       color: colorSlate900,
       width: 118,
     });
-    drawTextTop(appointment.slotTime, 382, y + 12, {
+    drawTextTop(Booking.slotTime, 382, y + 12, {
       font: fontRegular,
       size: 9.5,
       color: colorSlate900,
@@ -684,7 +684,7 @@ export const downloadPaymentInvoice = async (
     );
 
     y += summaryBoxH + 14;
-    drawTextTop("Thank you for choosing SafeCare.", 327, y, {
+    drawTextTop("Thank you for choosing HomeFix.", 327, y, {
       font: fontBold,
       size: 9.5,
       color: colorTealDark,
@@ -729,7 +729,7 @@ export const downloadPaymentInvoice = async (
       }
     );
     drawTextTop(
-      "Verify this invoice at safecare-health.vercel.app",
+      "Verify this invoice at HomeFix-health.vercel.app",
       136,
       qrTop + 39,
       {
@@ -740,7 +740,7 @@ export const downloadPaymentInvoice = async (
       }
     );
     drawTextTop(
-      `SafeCare \u2014 Telehealth & Specialist Care Booking Platform. This invoice confirms payment received via ${paymentMethod}.`,
+      `HomeFix \u2014 Telehealth & Specialist Care Booking Platform. This invoice confirms payment received via ${paymentMethod}.`,
       136,
       qrTop + 56,
       {
@@ -772,7 +772,7 @@ export const downloadPaymentInvoice = async (
     res.status(200).send(pdfBuffer);
   } catch (error) {
     console.error(
-      "[SafeCare Invoice] Failed to generate PDF invoice:",
+      "[HomeFix Invoice] Failed to generate PDF invoice:",
       error instanceof Error
         ? { message: error.message, stack: error.stack }
         : error

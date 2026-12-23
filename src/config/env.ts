@@ -8,7 +8,7 @@ const normalizeOrigin = (origin: string): string =>
 const parseAllowedOrigins = (rawOrigins?: string): string[] => {
   const defaults = [
     "http://localhost:3000",
-    "https://safecare-health.vercel.app",
+    "https://HomeFix-health.vercel.app",
   ];
 
   if (!rawOrigins) {

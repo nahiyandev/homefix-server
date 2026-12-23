@@ -1,6 +1,6 @@
 import type { Response } from "express";
 import mongoose from "mongoose";
-import { Appointment } from "../models/appointment.model";
+import { Booking } from "../models/Booking.model";
 import { APPROVED_REVIEW_FILTER, Review } from "../models/review.model";
 import { Transaction } from "../models/transaction.model";
 import type { AuthenticatedRequest } from "../types/auth-request";
@@ -10,11 +10,11 @@ import {
   type DateAmountRow,
   type DateCountRow,
 } from "../utils/analytics-series";
-import { getSingleDoctorRatingStats } from "../utils/ratings";
+import { getSingleProviderRatingStats } from "../utils/ratings";
 import { sendError } from "../utils/http-error";
 
 interface OperatorSummaryAgg {
-  totalAppointments: number;
+  totalBookings: number;
   pendingCount: number;
   confirmedCount: number;
   inProgressCount: number;
@@ -22,7 +22,7 @@ interface OperatorSummaryAgg {
   cancelledCount: number;
   totalRevenue: number;
   monthlyRevenue: number;
-  totalPatients: number;
+  totalCustomers: number;
 }
 
 interface DailyRevenueAgg {
@@ -47,7 +47,7 @@ export const getOperatorAnalytics = async (
   }
 
   try {
-    const doctorId = req.user._id as mongoose.Types.ObjectId;
+    const ProviderId = req.user._id as mongoose.Types.ObjectId;
     const now = new Date();
     const monthStart = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0)
@@ -65,12 +65,12 @@ export const getOperatorAnalytics = async (
       dailyRevenue30dRows,
       recentReviewDocs,
     ] = await Promise.all([
-      Appointment.aggregate<OperatorSummaryAgg>([
-        { $match: { doctor: doctorId } },
+      Booking.aggregate<OperatorSummaryAgg>([
+        { $match: { Provider: ProviderId } },
         {
           $group: {
             _id: null,
-            totalAppointments: { $sum: 1 },
+            totalBookings: { $sum: 1 },
             pendingCount: {
               $sum: { $cond: [{ $eq: ["$status", "Pending"] }, 1, 0] },
             },
@@ -115,13 +115,13 @@ export const getOperatorAnalytics = async (
                 ],
               },
             },
-            patientSet: { $addToSet: "$patient" },
+            CustomerSet: { $addToSet: "$Customer" },
           },
         },
         {
           $project: {
             _id: 0,
-            totalAppointments: 1,
+            totalBookings: 1,
             pendingCount: 1,
             confirmedCount: 1,
             inProgressCount: 1,
@@ -129,14 +129,14 @@ export const getOperatorAnalytics = async (
             cancelledCount: 1,
             totalRevenue: 1,
             monthlyRevenue: 1,
-            totalPatients: { $size: "$patientSet" },
+            totalCustomers: { $size: "$CustomerSet" },
           },
         },
       ]),
       Transaction.aggregate<DailyRevenueAgg>([
         {
           $match: {
-            doctor: doctorId,
+            Provider: ProviderId,
             status: "Paid",
           },
         },
@@ -154,7 +154,7 @@ export const getOperatorAnalytics = async (
       Transaction.aggregate<MonthlyRevenueAgg>([
         {
           $match: {
-            doctor: doctorId,
+            Provider: ProviderId,
             status: "Paid",
           },
         },
@@ -169,13 +169,13 @@ export const getOperatorAnalytics = async (
         },
         { $sort: { _id: -1 } },
       ]),
-      getSingleDoctorRatingStats(doctorId),
+      getSingleProviderRatingStats(ProviderId),
       Transaction.aggregate<{
         weeklyRevenue: number;
         monthlyPaidRevenue: number;
         totalPaidRevenue: number;
       }>([
-        { $match: { doctor: doctorId, status: "Paid" } },
+        { $match: { Provider: ProviderId, status: "Paid" } },
         {
           $group: {
             _id: null,
@@ -201,10 +201,10 @@ export const getOperatorAnalytics = async (
           },
         },
       ]),
-      Appointment.aggregate<DateCountRow>([
+      Booking.aggregate<DateCountRow>([
         {
           $match: {
-            doctor: doctorId,
+            Provider: ProviderId,
             createdAt: { $gte: thirtyDaysStart },
           },
         },
@@ -220,7 +220,7 @@ export const getOperatorAnalytics = async (
       Transaction.aggregate<DateAmountRow>([
         {
           $match: {
-            doctor: doctorId,
+            Provider: ProviderId,
             status: "Paid",
             createdAt: { $gte: thirtyDaysStart },
           },
@@ -234,10 +234,10 @@ export const getOperatorAnalytics = async (
           },
         },
       ]),
-      Review.find({ doctor: doctorId, ...APPROVED_REVIEW_FILTER })
+      Review.find({ Provider: ProviderId, ...APPROVED_REVIEW_FILTER })
         .sort({ createdAt: -1 })
         .limit(5)
-        .populate("patient", "name"),
+        .populate("Customer", "name"),
     ]);
 
     const txSummary = txSummaryRows[0] ?? {
@@ -254,17 +254,17 @@ export const getOperatorAnalytics = async (
     );
 
     const recentReviews = recentReviewDocs.map((rev) => {
-      const patientObj = rev.patient as unknown as
+      const CustomerObj = rev.Customer as unknown as
         | { _id: mongoose.Types.ObjectId; name?: string }
         | mongoose.Types.ObjectId
         | null;
-      const patientName =
-        patientObj && typeof patientObj === "object" && "name" in patientObj
-          ? patientObj.name || "Patient"
-          : "Patient";
+      const CustomerName =
+        CustomerObj && typeof CustomerObj === "object" && "name" in CustomerObj
+          ? CustomerObj.name || "Customer"
+          : "Customer";
       return {
         id: String(rev._id),
-        patientName,
+        CustomerName,
         rating: rev.rating,
         feedback: rev.feedback,
         createdAt: rev.createdAt,
@@ -272,7 +272,7 @@ export const getOperatorAnalytics = async (
     });
 
     const summary = summaryRows[0] ?? {
-      totalAppointments: 0,
+      totalBookings: 0,
       pendingCount: 0,
       confirmedCount: 0,
       inProgressCount: 0,
@@ -280,13 +280,13 @@ export const getOperatorAnalytics = async (
       cancelledCount: 0,
       totalRevenue: 0,
       monthlyRevenue: 0,
-      totalPatients: 0,
+      totalCustomers: 0,
     };
 
     res.status(200).json({
       status: "ok",
       analytics: {
-        totalAppointments: summary.totalAppointments,
+        totalBookings: summary.totalBookings,
         pendingCount: summary.pendingCount,
         confirmedCount: summary.confirmedCount,
         inProgressCount: summary.inProgressCount,
@@ -308,7 +308,7 @@ export const getOperatorAnalytics = async (
         averageRating: ratingStats.averageRating,
         reviewCount: ratingStats.reviewCount,
         totalReviews: ratingStats.reviewCount,
-        totalPatients: summary.totalPatients,
+        totalCustomers: summary.totalCustomers,
         dailySeries30d,
         recentReviews,
         dailyBreakdown: dailyRows.map((row) => ({

@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import { connectDatabase } from "../config/db";
-import { Appointment } from "../models/appointment.model";
+import { Booking } from "../models/Booking.model";
 import { Department } from "../models/department.model";
 import { Prescription } from "../models/prescription.model";
 import { Review } from "../models/review.model";
@@ -9,18 +9,18 @@ import { Transaction } from "../models/transaction.model";
 import { User, type UserRole } from "../models/user.model";
 import { Wishlist } from "../models/wishlist.model";
 
-// Legacy demo doctor accounts removed so the directory is 100% dynamic.
+// Legacy demo Provider accounts removed so the directory is 100% dynamic.
 // Running the seed script deletes any of these accounts (and their attached
-// slots, appointments, prescriptions, reviews, transactions, and wishlists)
+// slots, Bookings, prescriptions, reviews, transactions, and wishlists)
 // from an existing database.
-const REMOVED_DEMO_DOCTOR_EMAILS: string[] = [
-  "farhana.rahman@safecare.com",
-  "mahmudul.hasan@safecare.com",
-  "nusrat.jahan@safecare.com",
-  "kamrul.ahsan@safecare.com",
-  "sadia.afrin@safecare.com",
-  "rahim.uddin@safecare.com",
-  "tasnim.chowdhury@safecare.com",
+const REMOVED_DEMO_Provider_EMAILS: string[] = [
+  "farhana.rahman@HomeFix.com",
+  "mahmudul.hasan@HomeFix.com",
+  "nusrat.jahan@HomeFix.com",
+  "kamrul.ahsan@HomeFix.com",
+  "sadia.afrin@HomeFix.com",
+  "rahim.uddin@HomeFix.com",
+  "tasnim.chowdhury@HomeFix.com",
 ];
 
 interface SeedAccount {
@@ -35,57 +35,53 @@ interface SeedAccount {
 }
 
 // Keep ONLY the 3 documented test accounts for role login testing.
-// The test doctor account starts unverified (isVerified: false) so it never
+// The test Provider account starts unverified (isVerified: false) so it never
 // appears in the public directory unless explicitly approved by an Admin.
 const SEED_ACCOUNTS: SeedAccount[] = [
   {
-    name: "SafeCare Admin",
-    email: "admin@safecare.com",
+    name: "HomeFix Admin",
+    email: "admin@HomeFix.com",
     password: "Admin@1234",
     role: "admin",
   },
   {
-    name: "SafeCare Doctor",
-    email: "doctor@safecare.com",
-    password: "Doctor@1234",
+    name: "HomeFix Provider",
+    email: "Provider@HomeFix.com",
+    password: "Provider@1234",
     role: "operator",
-    department: "Cardiology",
+    department: "Electrical",
     consultationFee: 800,
     location: "Dhaka",
     isVerified: false,
   },
   {
-    name: "SafeCare Patient",
-    email: "patient@safecare.com",
-    password: "Patient@1234",
-    role: "patient",
+    name: "HomeFix Customer",
+    email: "Customer@HomeFix.com",
+    password: "Customer@1234",
+    role: "Customer",
   },
 ];
 
 const SEED_DEPARTMENTS: Array<{ name: string; description: string }> = [
   {
-    name: "Cardiology",
-    description: "Heart health, blood pressure, and preventive cardiac care.",
+    name: "Cleaning",
+    description: "Home deep cleaning, kitchen and bathroom cleaning, sofa and carpet cleaning.",
   },
   {
-    name: "Neurology",
-    description: "Migraine, nerve disorders, and neurological consultations.",
+    name: "Electrical",
+    description: "Wiring, switch and socket repair, fan and light installation.",
   },
   {
-    name: "Pediatrics",
-    description: "Infant nutrition, vaccinations, and child healthcare.",
+    name: "Plumbing",
+    description: "Pipe leakage repair, tap and sink fitting, water line work.",
   },
   {
-    name: "Dermatology",
-    description: "Clinical skin, allergy, and hair health specialists.",
+    name: "AC Repair",
+    description: "AC installation, gas refill, servicing and cooling repair.",
   },
   {
-    name: "Orthopedics",
-    description: "Joint, bone, spine, and sports injury rehabilitation.",
-  },
-  {
-    name: "General Medicine",
-    description: "Primary care, diabetes, fever, and routine checkups.",
+    name: "Painting",
+    description: "Interior and exterior wall painting, color consultation.",
   },
 ];
 
@@ -93,17 +89,17 @@ const seedDatabase = async (): Promise<void> => {
   await connectDatabase();
 
   try {
-    // Delete legacy demo doctor accounts and any data attached to them
-    const removedDoctors = await User.find({
-      email: { $in: REMOVED_DEMO_DOCTOR_EMAILS },
+    // Delete legacy demo Provider accounts and any data attached to them
+    const removedProviders = await User.find({
+      email: { $in: REMOVED_DEMO_Provider_EMAILS },
     });
 
-    for (const demoDoctor of removedDoctors) {
-      const doctorId = demoDoctor._id;
-      const relatedAppointments = await Appointment.find({ doctor: doctorId })
+    for (const demoProvider of removedProviders) {
+      const ProviderId = demoProvider._id;
+      const relatedBookings = await Booking.find({ Provider: ProviderId })
         .select("_id")
         .lean();
-      const appointmentIds = relatedAppointments.map((a) => a._id);
+      const BookingIds = relatedBookings.map((a) => a._id);
 
       const [
         slotRes,
@@ -113,43 +109,43 @@ const seedDatabase = async (): Promise<void> => {
         txRes,
         wishlistRes,
       ] = await Promise.all([
-        Slot.deleteMany({ doctor: doctorId }),
-        Appointment.deleteMany({ doctor: doctorId }),
+        Slot.deleteMany({ Provider: ProviderId }),
+        Booking.deleteMany({ Provider: ProviderId }),
         Prescription.deleteMany({
           $or: [
-            { doctor: doctorId },
-            ...(appointmentIds.length > 0
-              ? [{ appointment: { $in: appointmentIds } }]
+            { Provider: ProviderId },
+            ...(BookingIds.length > 0
+              ? [{ Booking: { $in: BookingIds } }]
               : []),
           ],
         }),
         Review.deleteMany({
           $or: [
-            { doctor: doctorId },
-            ...(appointmentIds.length > 0
-              ? [{ appointment: { $in: appointmentIds } }]
+            { Provider: ProviderId },
+            ...(BookingIds.length > 0
+              ? [{ Booking: { $in: BookingIds } }]
               : []),
           ],
         }),
         Transaction.deleteMany({
           $or: [
-            { doctor: doctorId },
-            ...(appointmentIds.length > 0
-              ? [{ appointment: { $in: appointmentIds } }]
+            { Provider: ProviderId },
+            ...(BookingIds.length > 0
+              ? [{ Booking: { $in: BookingIds } }]
               : []),
           ],
         }),
-        Wishlist.deleteMany({ doctor: doctorId }),
+        Wishlist.deleteMany({ Provider: ProviderId }),
       ]);
 
-      await User.deleteOne({ _id: doctorId });
+      await User.deleteOne({ _id: ProviderId });
       console.log(
-        `[SafeCare Seed] Deleted demo doctor ${demoDoctor.email} (slots: ${slotRes.deletedCount}, appointments: ${apptRes.deletedCount}, prescriptions: ${rxRes.deletedCount}, reviews: ${reviewRes.deletedCount}, transactions: ${txRes.deletedCount}, wishlists: ${wishlistRes.deletedCount})`
+        `[HomeFix Seed] Deleted demo Provider ${demoProvider.email} (slots: ${slotRes.deletedCount}, Bookings: ${apptRes.deletedCount}, prescriptions: ${rxRes.deletedCount}, reviews: ${reviewRes.deletedCount}, transactions: ${txRes.deletedCount}, wishlists: ${wishlistRes.deletedCount})`
       );
     }
 
-    if (removedDoctors.length === 0) {
-      console.log("[SafeCare Seed] No legacy demo doctor accounts found to delete.");
+    if (removedProviders.length === 0) {
+      console.log("[HomeFix Seed] No legacy demo Provider accounts found to delete.");
     }
 
     // Seed the 6 admin-managed departments (idempotent)
@@ -163,13 +159,13 @@ const seedDatabase = async (): Promise<void> => {
 
       if (existingDept) {
         console.log(
-          `[SafeCare Seed] Skipped existing department: ${dept.name}`
+          `[HomeFix Seed] Skipped existing department: ${dept.name}`
         );
         continue;
       }
 
       await Department.create(dept);
-      console.log(`[SafeCare Seed] Created department: ${dept.name}`);
+      console.log(`[HomeFix Seed] Created department: ${dept.name}`);
     }
 
     // Seed the 3 login test accounts (idempotent)
@@ -196,8 +192,8 @@ const seedDatabase = async (): Promise<void> => {
           needsSave = true;
         }
 
-        // Keep the test doctor account off the public directory (unverified)
-        if (account.email === "doctor@safecare.com") {
+        // Keep the test Provider account off the public directory (unverified)
+        if (account.email === "Provider@HomeFix.com") {
           if (existing.name !== account.name) {
             existing.name = account.name;
             needsSave = true;
@@ -215,24 +211,24 @@ const seedDatabase = async (): Promise<void> => {
         if (needsSave) {
           await existing.save();
           console.log(
-            `[SafeCare Seed] Normalized test account: ${account.email} (${account.role})`
+            `[HomeFix Seed] Normalized test account: ${account.email} (${account.role})`
           );
           continue;
         }
 
         console.log(
-          `[SafeCare Seed] Skipped existing account: ${account.email} (${account.role})`
+          `[HomeFix Seed] Skipped existing account: ${account.email} (${account.role})`
         );
         continue;
       }
 
       await User.create(account);
       console.log(
-        `[SafeCare Seed] Created account: ${account.email} (${account.role})`
+        `[HomeFix Seed] Created account: ${account.email} (${account.role})`
       );
     }
 
-    console.log("[SafeCare Seed] Seed completed successfully.");
+    console.log("[HomeFix Seed] Seed completed successfully.");
   } finally {
     await mongoose.disconnect();
   }
@@ -240,6 +236,6 @@ const seedDatabase = async (): Promise<void> => {
 
 void seedDatabase().catch((error) => {
   const message = error instanceof Error ? error.message : String(error);
-  console.error(`[SafeCare Seed] Failed: ${message}`);
+  console.error(`[HomeFix Seed] Failed: ${message}`);
   process.exit(1);
 });

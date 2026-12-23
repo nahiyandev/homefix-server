@@ -1,6 +1,6 @@
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
-import { Appointment } from "../models/appointment.model";
+import { Booking } from "../models/Booking.model";
 import {
   APPROVED_REVIEW_FILTER,
   Review,
@@ -10,7 +10,7 @@ import { User } from "../models/user.model";
 import type { AuthenticatedRequest } from "../types/auth-request";
 import { validateAllowedBody } from "../utils/field-guard";
 import { buildPaginatedResponse, parsePagination } from "../utils/pagination";
-import { getSingleDoctorRatingStats } from "../utils/ratings";
+import { getSingleProviderRatingStats } from "../utils/ratings";
 import { sendError } from "../utils/http-error";
 
 interface PopulatedName {
@@ -30,8 +30,8 @@ export const createReview = async (
 
   const guard = validateAllowedBody(
     req.body,
-    ["appointmentId", "rating", "feedback"],
-    ["patient", "doctor"]
+    ["BookingId", "rating", "feedback"],
+    ["Customer", "Provider"]
   );
   if (!guard.ok) {
     sendError(res, 403, guard.message);
@@ -39,14 +39,14 @@ export const createReview = async (
   }
 
   const body = guard.data;
-  const appointmentId =
-    typeof body.appointmentId === "string" ? body.appointmentId.trim() : "";
+  const BookingId =
+    typeof body.BookingId === "string" ? body.BookingId.trim() : "";
   const rating = Number(body.rating);
   const feedback =
     typeof body.feedback === "string" ? body.feedback.trim() : "";
 
-  if (!appointmentId || !mongoose.Types.ObjectId.isValid(appointmentId)) {
-    sendError(res, 400, "Please provide a valid appointmentId.");
+  if (!BookingId || !mongoose.Types.ObjectId.isValid(BookingId)) {
+    sendError(res, 400, "Please provide a valid BookingId.");
     return;
   }
 
@@ -61,57 +61,57 @@ export const createReview = async (
   }
 
   try {
-    const appointment = await Appointment.findById(appointmentId);
+    const Booking = await Booking.findById(BookingId);
 
-    if (!appointment) {
-      sendError(res, 404, "Appointment not found.");
+    if (!Booking) {
+      sendError(res, 404, "Booking not found.");
       return;
     }
 
-    if (String(appointment.patient) !== String(req.user._id)) {
-      sendError(res, 403, "Forbidden. You can only review your own appointments.");
+    if (String(Booking.Customer) !== String(req.user._id)) {
+      sendError(res, 403, "Forbidden. You can only review your own Bookings.");
       return;
     }
 
-    if (appointment.status !== "Completed") {
-      sendError(res, 403, "Forbidden. Reviews can only be submitted after the appointment is Completed.");
+    if (Booking.status !== "Completed") {
+      sendError(res, 403, "Forbidden. Reviews can only be submitted after the Booking is Completed.");
       return;
     }
 
     const existing = await Review.findOne({
-      patient: req.user._id,
-      appointment: appointment._id,
+      Customer: req.user._id,
+      Booking: Booking._id,
     });
 
     if (existing) {
-      sendError(res, 409, "You have already submitted a review for this appointment.");
+      sendError(res, 409, "You have already submitted a review for this Booking.");
       return;
     }
 
     const review = await Review.create({
-      patient: req.user._id,
-      doctor: appointment.doctor,
-      appointment: appointment._id,
+      Customer: req.user._id,
+      Provider: Booking.Provider,
+      Booking: Booking._id,
       rating,
       feedback,
       moderationStatus: "pending",
     });
 
-    const stats = await getSingleDoctorRatingStats(appointment.doctor);
+    const stats = await getSingleProviderRatingStats(Booking.Provider);
 
     res.status(201).json({
       status: "ok",
       review: {
         id: String(review._id),
-        appointment: String(review.appointment),
-        doctor: String(review.doctor),
-        patientName: req.user.name,
+        Booking: String(review.Booking),
+        Provider: String(review.Provider),
+        CustomerName: req.user.name,
         rating: review.rating,
         feedback: review.feedback,
         moderationStatus: review.moderationStatus,
         createdAt: review.createdAt,
       },
-      doctorRating: stats,
+      ProviderRating: stats,
     });
   } catch (error) {
     if (
@@ -120,7 +120,7 @@ export const createReview = async (
       "code" in error &&
       (error as { code?: number }).code === 11000
     ) {
-      sendError(res, 409, "You have already submitted a review for this appointment.");
+      sendError(res, 409, "You have already submitted a review for this Booking.");
       return;
     }
 
@@ -128,36 +128,36 @@ export const createReview = async (
   }
 };
 
-export const getDoctorReviews = async (
+export const getProviderReviews = async (
   req: Request,
   res: Response
 ): Promise<void> => {
-  const doctorId =
+  const ProviderId =
     typeof req.params.id === "string" ? req.params.id.trim() : "";
 
-  if (!mongoose.Types.ObjectId.isValid(doctorId)) {
+  if (!mongoose.Types.ObjectId.isValid(ProviderId)) {
     sendError(res, 404, "Specialist not found.");
     return;
   }
 
   try {
-    const doctor = await User.findOne({
-      _id: doctorId,
+    const Provider = await User.findOne({
+      _id: ProviderId,
       role: "operator",
       isVerified: true,
       isSuspended: { $ne: true },
     }).select("_id");
 
-    if (!doctor) {
+    if (!Provider) {
       sendError(res, 404, "Specialist not found.");
       return;
     }
 
     const [reviews, stats] = await Promise.all([
-      Review.find({ doctor: doctor._id, ...APPROVED_REVIEW_FILTER })
+      Review.find({ Provider: Provider._id, ...APPROVED_REVIEW_FILTER })
         .sort({ createdAt: -1 })
-        .populate("patient", "name"),
-      getSingleDoctorRatingStats(doctor._id as mongoose.Types.ObjectId),
+        .populate("Customer", "name"),
+      getSingleProviderRatingStats(Provider._id as mongoose.Types.ObjectId),
     ]);
 
     res.status(200).json({
@@ -165,11 +165,11 @@ export const getDoctorReviews = async (
       averageRating: stats.averageRating,
       reviewCount: stats.reviewCount,
       reviews: reviews.map((item) => {
-        const patientObj = item.patient as unknown as PopulatedName | null;
+        const CustomerObj = item.Customer as unknown as PopulatedName | null;
         return {
           id: String(item._id),
-          appointment: String(item.appointment),
-          patientName: patientObj?.name || "Verified Patient",
+          Booking: String(item.Booking),
+          CustomerName: CustomerObj?.name || "Verified Customer",
           rating: item.rating,
           feedback: item.feedback,
           createdAt: item.createdAt,
@@ -202,19 +202,19 @@ export const getPublicReviews = async (
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(pageSize)
-        .populate("patient", "name")
-        .populate("doctor", "name department"),
+        .populate("Customer", "name")
+        .populate("Provider", "name department"),
       Review.countDocuments(APPROVED_REVIEW_FILTER),
     ]);
 
     const items = reviews.map((item) => {
-      const patientObj = item.patient as unknown as PopulatedName | null;
-      const doctorObj = item.doctor as unknown as PopulatedName | null;
+      const CustomerObj = item.Customer as unknown as PopulatedName | null;
+      const ProviderObj = item.Provider as unknown as PopulatedName | null;
       return {
         id: String(item._id),
-        patientName: patientObj?.name || "Verified Patient",
-        doctorName: doctorObj?.name || "Verified Specialist",
-        department: doctorObj?.department || "Specialist Care",
+        CustomerName: CustomerObj?.name || "Verified Customer",
+        ProviderName: ProviderObj?.name || "Verified Specialist",
+        department: ProviderObj?.department || "Specialist Care",
         rating: item.rating,
         feedback: item.feedback,
         createdAt: item.createdAt,
@@ -228,7 +228,7 @@ export const getPublicReviews = async (
       reviews: items,
     });
   } catch {
-    sendError(res, 500, "Failed to load patient feedback.");
+    sendError(res, 500, "Failed to load Customer feedback.");
   }
 };
 
@@ -266,22 +266,22 @@ export const getAdminReviews = async (
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(pageSize)
-        .populate("patient", "name")
-        .populate("doctor", "name department"),
+        .populate("Customer", "name")
+        .populate("Provider", "name department"),
       Review.countDocuments(filter),
     ]);
 
     const items = reviews.map((item) => {
-      const patientObj = item.patient as unknown as PopulatedName | null;
-      const doctorObj = item.doctor as unknown as PopulatedName | null;
+      const CustomerObj = item.Customer as unknown as PopulatedName | null;
+      const ProviderObj = item.Provider as unknown as PopulatedName | null;
       const resolvedStatus: ReviewModerationStatus =
         item.moderationStatus || "approved";
       return {
         id: String(item._id),
-        appointment: String(item.appointment),
-        patientName: patientObj?.name || "Verified Patient",
-        doctorName: doctorObj?.name || "Verified Specialist",
-        department: doctorObj?.department || "Specialist Care",
+        Booking: String(item.Booking),
+        CustomerName: CustomerObj?.name || "Verified Customer",
+        ProviderName: ProviderObj?.name || "Verified Specialist",
+        department: ProviderObj?.department || "Specialist Care",
         rating: item.rating,
         feedback: item.feedback,
         status: resolvedStatus,
@@ -335,25 +335,25 @@ export const moderateReview = async (
       { $set: { moderationStatus: rawStatus } },
       { returnDocument: "after" }
     )
-      .populate("patient", "name")
-      .populate("doctor", "name department");
+      .populate("Customer", "name")
+      .populate("Provider", "name department");
 
     if (!review) {
       sendError(res, 404, "Review not found.");
       return;
     }
 
-    const patientObj = review.patient as unknown as PopulatedName | null;
-    const doctorObj = review.doctor as unknown as PopulatedName | null;
+    const CustomerObj = review.Customer as unknown as PopulatedName | null;
+    const ProviderObj = review.Provider as unknown as PopulatedName | null;
 
     res.status(200).json({
       status: "ok",
       review: {
         id: String(review._id),
-        appointment: String(review.appointment),
-        patientName: patientObj?.name || "Verified Patient",
-        doctorName: doctorObj?.name || "Verified Specialist",
-        department: doctorObj?.department || "Specialist Care",
+        Booking: String(review.Booking),
+        CustomerName: CustomerObj?.name || "Verified Customer",
+        ProviderName: ProviderObj?.name || "Verified Specialist",
+        department: ProviderObj?.department || "Specialist Care",
         rating: review.rating,
         feedback: review.feedback,
         status: review.moderationStatus,

@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import mongoose, { type Document, type Model, Schema } from "mongoose";
 
-export const USER_ROLES = ["patient", "operator", "admin"] as const;
+export const USER_ROLES = ["Customer", "operator", "admin"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
 export interface PublicUser {
@@ -27,12 +27,12 @@ export interface PublicUser {
   createdAt: Date;
 }
 
-export interface ComputedDoctorRating {
+export interface ComputedProviderRating {
   averageRating: number | null;
   reviewCount: number;
 }
 
-export interface PublicDoctor {
+export interface PublicProvider {
   id: string;
   name: string;
   profileImage?: string;
@@ -73,7 +73,7 @@ export interface IUser extends Document {
   createdAt: Date;
   comparePassword(candidatePassword: string): Promise<boolean>;
   toPublicUser(): PublicUser;
-  toPublicDoctor(ratingStats?: ComputedDoctorRating): PublicDoctor;
+  toPublicProvider(ratingStats?: ComputedProviderRating): PublicProvider;
 }
 
 const SALT_ROUNDS = 10;
@@ -100,7 +100,7 @@ const userSchema = new Schema<IUser>(
     role: {
       type: String,
       enum: USER_ROLES,
-      default: "patient",
+      default: "Customer",
     },
     profileImage: {
       type: String,
@@ -117,7 +117,7 @@ const userSchema = new Schema<IUser>(
       trim: true,
       default: undefined,
     },
-    // Doctor / Operator profile fields (kept undefined for patients and admins)
+    // Provider / Operator profile fields (kept undefined for Customers and admins)
     department: {
       type: String,
       trim: true,
@@ -267,10 +267,10 @@ userSchema.methods.toPublicUser = function toPublicUser(): PublicUser {
   return result;
 };
 
-userSchema.methods.toPublicDoctor = function toPublicDoctor(
-  ratingStats?: ComputedDoctorRating
-): PublicDoctor {
-  const result: PublicDoctor = {
+userSchema.methods.toPublicProvider = function toPublicProvider(
+  ratingStats?: ComputedProviderRating
+): PublicProvider {
+  const result: PublicProvider = {
     id: String(this._id),
     name: this.name,
     isVerified: Boolean(this.isVerified),

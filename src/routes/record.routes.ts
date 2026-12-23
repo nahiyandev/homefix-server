@@ -3,7 +3,7 @@ import {
   createMedicalRecord,
   deleteMyMedicalRecord,
   getMyMedicalRecords,
-  getPatientMedicalRecords,
+  getCustomerMedicalRecords,
   handleRecordUploadMiddleware,
 } from "../controllers/record.controller";
 import { authenticate, requireRole } from "../middleware/auth.middleware";
@@ -13,7 +13,7 @@ const recordRouter = Router();
 recordRouter.post(
   "/",
   authenticate,
-  requireRole("patient"),
+  requireRole("Customer"),
   handleRecordUploadMiddleware,
   createMedicalRecord
 );
@@ -21,14 +21,14 @@ recordRouter.post(
 recordRouter.get(
   "/mine",
   authenticate,
-  requireRole("patient"),
+  requireRole("Customer"),
   getMyMedicalRecords
 );
 
 recordRouter.get(
-  "/patient/:patientId",
+  "/Customer/:CustomerId",
   authenticate,
-  getPatientMedicalRecords
+  getCustomerMedicalRecords
 );
 
 recordRouter.delete("/:id", authenticate, deleteMyMedicalRecord);

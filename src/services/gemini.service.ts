@@ -22,7 +22,7 @@ const getGeminiApiKeyLazy = (): string => {
 };
 
 export const FIXED_HEALTH_DISCLAIMER =
-  "This assistant gives general health information only. It is not a diagnosis. Please consult a verified doctor.";
+  "This assistant gives general health information only. It is not a diagnosis. Please consult a verified Provider.";
 
 const getActiveDepartmentsFromDb = async (): Promise<string[]> => {
   try {
@@ -80,7 +80,7 @@ const buildSystemInstruction = (
 ): string => {
   const deptRule =
     departments.length > 0
-      ? `5. Suggest 1 to 3 relevant departments ONLY from this exact list currently available on SafeCare: ${departments.join(", ")}.`
+      ? `5. Suggest 1 to 3 relevant departments ONLY from this exact list currently available on HomeFix: ${departments.join(", ")}.`
       : `5. Suggest 1 to 3 relevant medical specialties for the symptoms described.`;
 
   const deptSchemaNote =
@@ -89,10 +89,10 @@ const buildSystemInstruction = (
       : `string[] (1 to 3 relevant medical specialties)`;
 
   const accountRule = hasAccountIntent
-    ? `7. DB-GROUNDED ACCOUNT RULE: The user is asking about appointments, payments, or earnings. Answer accurately in the user's language (Bangla or English) using ONLY the facts in [VERIFIED_ACCOUNT_CONTEXT]. Put a clear direct answer in "summary". Never invent, guess, or reveal any other account data. If the user asks about another user's appointment, payment, or account, refuse clearly and state you cannot access other accounts. If no matching records exist in [VERIFIED_ACCOUNT_CONTEXT], state honestly that there are none. If the message has no medical symptoms, return empty arrays [] for possibleAreas, selfCare, warningSigns, and suggestedSpecialties.`
-    : `7. ACCOUNT DATA PRIVACY RULE: Never invent, guess, or reveal any other account data. If the user asks about appointments, payments, or another user's account and no [VERIFIED_ACCOUNT_CONTEXT] is provided, state clearly that you cannot see that information.`;
+    ? `7. DB-GROUNDED ACCOUNT RULE: The user is asking about Bookings, payments, or earnings. Answer accurately in the user's language (Bangla or English) using ONLY the facts in [VERIFIED_ACCOUNT_CONTEXT]. Put a clear direct answer in "summary". Never invent, guess, or reveal any other account data. If the user asks about another user's Booking, payment, or account, refuse clearly and state you cannot access other accounts. If no matching records exist in [VERIFIED_ACCOUNT_CONTEXT], state honestly that there are none. If the message has no medical symptoms, return empty arrays [] for possibleAreas, selfCare, warningSigns, and suggestedSpecialties.`
+    : `7. ACCOUNT DATA PRIVACY RULE: Never invent, guess, or reveal any other account data. If the user asks about Bookings, payments, or another user's account and no [VERIFIED_ACCOUNT_CONTEXT] is provided, state clearly that you cannot see that information.`;
 
-  return `You are the SafeCare Health Information Assistant for a telehealth specialist booking platform.
+  return `You are the HomeFix Health Information Assistant for a telehealth specialist booking platform.
 
 HARD SAFETY RULES (NEVER VIOLATE):
 1. NEVER give a definite medical diagnosis.
@@ -107,7 +107,7 @@ Required JSON shape:
 {
   "isEmergency": boolean,
   "urgentWarning": string (non-empty urgent warning if isEmergency is true, otherwise empty string),
-  "summary": string (one concise line answering the user's question or restating what the patient described; if emergency, start with an urgent-care warning),
+  "summary": string (one concise line answering the user's question or restating what the Customer described; if emergency, start with an urgent-care warning),
   "possibleAreas": string[] (2 to 4 general non-diagnostic areas for symptom questions, or [] for pure account/booking questions),
   "selfCare": string[] (3 to 5 simple, safe, non-medication self-care steps for symptom questions, or [] for pure account/booking questions),
   "warningSigns": string[] (3 to 5 red-flag symptoms for symptom questions, or [] for pure account/booking questions),

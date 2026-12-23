@@ -9,7 +9,7 @@ export const RECORD_CATEGORIES = [
 export type RecordCategory = (typeof RECORD_CATEGORIES)[number];
 
 export interface IMedicalRecord extends Document {
-  patient: mongoose.Types.ObjectId;
+  Customer: mongoose.Types.ObjectId;
   title: string;
   category: RecordCategory;
   fileUrl: string;
@@ -22,10 +22,10 @@ export interface IMedicalRecord extends Document {
 
 const medicalRecordSchema = new Schema<IMedicalRecord>(
   {
-    patient: {
+    Customer: {
       type: Schema.Types.ObjectId,
       ref: "User",
-      required: [true, "Patient is required"],
+      required: [true, "Customer is required"],
     },
     title: {
       type: String,
@@ -79,7 +79,7 @@ const medicalRecordSchema = new Schema<IMedicalRecord>(
   }
 );
 
-medicalRecordSchema.index({ patient: 1, createdAt: -1 });
+medicalRecordSchema.index({ Customer: 1, createdAt: -1 });
 
 export const MedicalRecord: Model<IMedicalRecord> =
   (mongoose.models.MedicalRecord as Model<IMedicalRecord> | undefined) ||

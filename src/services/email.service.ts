@@ -24,7 +24,7 @@ const getTransporter = (): Transporter | null => {
     if (!warnedMissingSmtp) {
       warnedMissingSmtp = true;
       console.warn(
-        "[SafeCare Email] SMTP environment variables are not configured; skipping email notifications."
+        "[HomeFix Email] SMTP environment variables are not configured; skipping email notifications."
       );
     }
     return null;
@@ -48,7 +48,7 @@ const getTransporter = (): Transporter | null => {
 };
 
 const buildEmailLayout = (title: string, bodyHtml: string): string => {
-  const logoUrl = `${env.clientUrl}/safecare-logo-white.png`;
+  const logoUrl = `${env.clientUrl}/HomeFix-logo-white.png`;
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -63,10 +63,10 @@ const buildEmailLayout = (title: string, bodyHtml: string): string => {
         <table role="presentation" cellspacing="0" cellpadding="0">
           <tr>
             <td style="padding-right:10px;vertical-align:middle;">
-              <img src="${escapeHtml(logoUrl)}" alt="SafeCare" width="28" height="28" style="display:block;border:0;" />
+              <img src="${escapeHtml(logoUrl)}" alt="HomeFix" width="28" height="28" style="display:block;border:0;" />
             </td>
             <td style="vertical-align:middle;font-size:20px;font-weight:700;color:#ffffff;letter-spacing:-0.3px;">
-              SafeCare
+              HomeFix
             </td>
           </tr>
         </table>
@@ -80,7 +80,7 @@ const buildEmailLayout = (title: string, bodyHtml: string): string => {
     </tr>
     <tr>
       <td style="padding:16px 24px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b;">
-        SafeCare — Telehealth &amp; Specialist Care Booking Platform
+        HomeFix — Telehealth &amp; Specialist Care Booking Platform
       </td>
     </tr>
   </table>
@@ -117,7 +117,7 @@ export const sendEmail = async (params: {
 
   try {
     await transporter.sendMail({
-      from: `SafeCare <${from}>`,
+      from: `HomeFix <${from}>`,
       to: params.to,
       subject: params.subject,
       html: buildEmailLayout(params.title, params.bodyHtml),
@@ -125,15 +125,15 @@ export const sendEmail = async (params: {
     return { sent: true };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Unknown SMTP error";
-    console.warn(`[SafeCare Email] Failed to send email: ${msg}`);
+    console.warn(`[HomeFix Email] Failed to send email: ${msg}`);
     return { sent: false };
   }
 };
 
 export const sendBookingConfirmedEmail = async (params: {
   to: string;
-  patientName: string;
-  doctorName: string;
+  CustomerName: string;
+  ProviderName: string;
   date: string;
   slotTime: string;
   mode: string;
@@ -148,10 +148,10 @@ export const sendBookingConfirmedEmail = async (params: {
       : `<p style="margin:8px 0;font-size:14px;"><strong>Clinic Address:</strong> ${escapeHtml(params.clinic || "...")}</p>`;
 
   const bodyHtml = `
-    <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">Hello ${escapeHtml(params.patientName)},</p>
-    <p style="margin:0 0 14px;font-size:14px;line-height:1.6;">Your consultation appointment has been confirmed.</p>
+    <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">Hello ${escapeHtml(params.CustomerName)},</p>
+    <p style="margin:0 0 14px;font-size:14px;line-height:1.6;">Your consultation Booking has been confirmed.</p>
     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;">
-      <p style="margin:4px 0;font-size:14px;"><strong>Doctor:</strong> ${escapeHtml(params.doctorName)}</p>
+      <p style="margin:4px 0;font-size:14px;"><strong>Provider:</strong> ${escapeHtml(params.ProviderName)}</p>
       <p style="margin:4px 0;font-size:14px;"><strong>Date:</strong> ${escapeHtml(params.date)}</p>
       <p style="margin:4px 0;font-size:14px;"><strong>Time:</strong> ${escapeHtml(params.slotTime)}</p>
       <p style="margin:4px 0;font-size:14px;"><strong>Mode:</strong> ${escapeHtml(params.mode)}</p>
@@ -161,22 +161,22 @@ export const sendBookingConfirmedEmail = async (params: {
 
   return sendEmail({
     to: params.to,
-    subject: `Appointment Confirmed — ${params.doctorName} (${params.date})`,
-    title: "Appointment Confirmed",
+    subject: `Booking Confirmed — ${params.ProviderName} (${params.date})`,
+    title: "Booking Confirmed",
     bodyHtml,
   });
 };
 
 export const sendPaymentReceiptEmail = async (params: {
   to: string;
-  patientName: string;
+  CustomerName: string;
   amount: number;
   method: string;
   transactionId: string;
   date: string;
 }): Promise<EmailSendResult> => {
   const bodyHtml = `
-    <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">Hello ${escapeHtml(params.patientName)},</p>
+    <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">Hello ${escapeHtml(params.CustomerName)},</p>
     <p style="margin:0 0 14px;font-size:14px;line-height:1.6;">We have received your consultation payment.</p>
     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;">
       <p style="margin:4px 0;font-size:14px;"><strong>Amount Paid:</strong> BDT ${params.amount.toLocaleString()}</p>
@@ -194,24 +194,24 @@ export const sendPaymentReceiptEmail = async (params: {
   });
 };
 
-export const sendDoctorVerifiedEmail = async (params: {
+export const sendProviderVerifiedEmail = async (params: {
   to: string;
-  doctorName: string;
+  ProviderName: string;
 }): Promise<EmailSendResult> => {
   const bodyHtml = `
-    <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">Hello ${escapeHtml(params.doctorName)},</p>
-    <p style="margin:0 0 14px;font-size:14px;line-height:1.6;">Your SafeCare specialist profile has been verified by our administration team. You are now listed in the public directory and can publish consultation slots.</p>
+    <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">Hello ${escapeHtml(params.ProviderName)},</p>
+    <p style="margin:0 0 14px;font-size:14px;line-height:1.6;">Your HomeFix specialist profile has been verified by our administration team. You are now listed in the public directory and can publish consultation slots.</p>
   `;
 
   return sendEmail({
     to: params.to,
-    subject: "Your SafeCare Doctor Profile is Verified",
-    title: "Doctor Profile Verified",
+    subject: "Your HomeFix Provider Profile is Verified",
+    title: "Provider Profile Verified",
     bodyHtml,
   });
 };
 
-export const sendAppointmentCancelledEmail = async (params: {
+export const sendBookingCancelledEmail = async (params: {
   to: string;
   recipientName: string;
   otherPartyName: string;
@@ -220,13 +220,13 @@ export const sendAppointmentCancelledEmail = async (params: {
 }): Promise<EmailSendResult> => {
   const bodyHtml = `
     <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">Hello ${escapeHtml(params.recipientName)},</p>
-    <p style="margin:0 0 14px;font-size:14px;line-height:1.6;">Your appointment with ${escapeHtml(params.otherPartyName)} scheduled for ${escapeHtml(params.date)} at ${escapeHtml(params.slotTime)} has been cancelled.</p>
+    <p style="margin:0 0 14px;font-size:14px;line-height:1.6;">Your Booking with ${escapeHtml(params.otherPartyName)} scheduled for ${escapeHtml(params.date)} at ${escapeHtml(params.slotTime)} has been cancelled.</p>
   `;
 
   return sendEmail({
     to: params.to,
-    subject: `Appointment Cancelled — ${params.date} (${params.slotTime})`,
-    title: "Appointment Cancelled",
+    subject: `Booking Cancelled — ${params.date} (${params.slotTime})`,
+    title: "Booking Cancelled",
     bodyHtml,
   });
 };
@@ -238,14 +238,14 @@ export const sendPasswordResetEmail = async (params: {
 }): Promise<EmailSendResult> => {
   if (!isEmailConfigured()) {
     console.info(
-      `[SafeCare Password Reset] SMTP not configured. Reset link for ${params.to}: ${params.resetUrl}`
+      `[HomeFix Password Reset] SMTP not configured. Reset link for ${params.to}: ${params.resetUrl}`
     );
     return { sent: false, skipped: true };
   }
 
   const bodyHtml = `
     <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">Hello ${escapeHtml(params.name)},</p>
-    <p style="margin:0 0 16px;font-size:14px;line-height:1.6;">We received a request to reset your SafeCare password. This link expires in 1 hour and can only be used once.</p>
+    <p style="margin:0 0 16px;font-size:14px;line-height:1.6;">We received a request to reset your HomeFix password. This link expires in 1 hour and can only be used once.</p>
     <p style="margin:0 0 16px;">
       <a href="${escapeHtml(params.resetUrl)}" style="display:inline-block;padding:10px 18px;background:#0d9488;color:#ffffff;text-decoration:none;border-radius:8px;font-size:14px;font-weight:600;">Reset Password</a>
     </p>
@@ -254,13 +254,13 @@ export const sendPasswordResetEmail = async (params: {
 
   return sendEmail({
     to: params.to,
-    subject: "SafeCare — Password Reset Request",
+    subject: "HomeFix — Password Reset Request",
     title: "Reset Your Password",
     bodyHtml,
   });
 };
 
-export const sendAppointmentReminderEmail = async (params: {
+export const sendBookingReminderEmail = async (params: {
   to: string;
   recipientName: string;
   otherPartyName: string;
@@ -279,7 +279,7 @@ export const sendAppointmentReminderEmail = async (params: {
 
   const bodyHtml = `
     <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">Hello ${escapeHtml(params.recipientName)},</p>
-    <p style="margin:0 0 14px;font-size:14px;line-height:1.6;">This is a reminder for your upcoming SafeCare appointment within the next 24 hours.</p>
+    <p style="margin:0 0 14px;font-size:14px;line-height:1.6;">This is a reminder for your upcoming HomeFix Booking within the next 24 hours.</p>
     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;">
       <p style="margin:4px 0;font-size:14px;"><strong>With:</strong> ${escapeHtml(params.otherPartyName)}</p>
       <p style="margin:4px 0;font-size:14px;"><strong>Date:</strong> ${escapeHtml(params.date)}</p>
@@ -291,8 +291,8 @@ export const sendAppointmentReminderEmail = async (params: {
 
   return sendEmail({
     to: params.to,
-    subject: `Upcoming Appointment Reminder — ${params.date} at ${params.slotTime}`,
-    title: "Appointment Reminder",
+    subject: `Upcoming Booking Reminder — ${params.date} at ${params.slotTime}`,
+    title: "Booking Reminder",
     bodyHtml,
   });
 };

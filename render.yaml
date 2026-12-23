@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: safecare-server
+    name: HomeFix-server
     runtime: node
     plan: free
     buildCommand: npm install && npm run build
@@ -10,7 +10,7 @@ services:
       - key: NODE_ENV
         value: production
       - key: CLIENT_URL
-        value: https://safecare-health.vercel.app
+        value: https://HomeFix-health.vercel.app
       - key: MONGODB_URI
         sync: false
       - key: JWT_SECRET

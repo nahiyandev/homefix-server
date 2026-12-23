@@ -17,9 +17,9 @@ export const APPROVED_REVIEW_FILTER: Record<string, unknown> = {
 };
 
 export interface IReview extends Document {
-  patient: mongoose.Types.ObjectId;
-  doctor: mongoose.Types.ObjectId;
-  appointment: mongoose.Types.ObjectId;
+  Customer: mongoose.Types.ObjectId;
+  Provider: mongoose.Types.ObjectId;
+  Booking: mongoose.Types.ObjectId;
   rating: number;
   feedback: string;
   moderationStatus: ReviewModerationStatus;
@@ -28,20 +28,20 @@ export interface IReview extends Document {
 
 const reviewSchema = new Schema<IReview>(
   {
-    patient: {
+    Customer: {
       type: Schema.Types.ObjectId,
       ref: "User",
-      required: [true, "Patient is required"],
+      required: [true, "Customer is required"],
     },
-    doctor: {
+    Provider: {
       type: Schema.Types.ObjectId,
       ref: "User",
-      required: [true, "Doctor is required"],
+      required: [true, "Provider is required"],
     },
-    appointment: {
+    Booking: {
       type: Schema.Types.ObjectId,
-      ref: "Appointment",
-      required: [true, "Appointment is required"],
+      ref: "Booking",
+      required: [true, "Booking is required"],
     },
     rating: {
       type: Number,
@@ -83,8 +83,8 @@ const reviewSchema = new Schema<IReview>(
   }
 );
 
-// Guarantees one review per patient per appointment
-reviewSchema.index({ patient: 1, appointment: 1 }, { unique: true });
+// Guarantees one review per Customer per Booking
+reviewSchema.index({ Customer: 1, Booking: 1 }, { unique: true });
 
 export const Review: Model<IReview> =
   (mongoose.models.Review as Model<IReview> | undefined) ||

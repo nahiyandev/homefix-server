@@ -4,7 +4,7 @@ import { checkDatabaseHealth } from "../config/db";
 export const getRootHealth = (_req: Request, res: Response): void => {
   res.status(200).json({
     status: "ok",
-    message: "SafeCare server is running",
+    message: "HomeFix server is running",
   });
 };
 
@@ -17,7 +17,7 @@ export const getApiHealth = async (
   if (database === "connected") {
     res.status(200).json({
       status: "ok",
-      message: "SafeCare server is running",
+      message: "HomeFix server is running",
       database: "connected",
     });
     return;
@@ -25,7 +25,7 @@ export const getApiHealth = async (
 
   res.status(503).json({
     status: "error",
-    message: "SafeCare server is running",
+    message: "HomeFix server is running",
     database: "disconnected",
   });
 };

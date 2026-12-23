@@ -7,15 +7,15 @@ const HOLD_CLEANUP_INTERVAL_MS = 10 * 60 * 1000;
 
 const runHoldSweep = async (): Promise<void> => {
   try {
-    const { releasedAppointments, releasedSlots } = await releaseExpiredHolds();
-    if (releasedAppointments > 0 || releasedSlots > 0) {
+    const { releasedBookings, releasedSlots } = await releaseExpiredHolds();
+    if (releasedBookings > 0 || releasedSlots > 0) {
       console.log(
-        `[SafeCare] Released ${releasedAppointments} expired pending hold(s) and freed ${releasedSlots} slot(s).`
+        `[HomeFix] Released ${releasedBookings} expired pending hold(s) and freed ${releasedSlots} slot(s).`
       );
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    console.error(`[SafeCare] Expired hold sweep failed: ${message}`);
+    console.error(`[HomeFix] Expired hold sweep failed: ${message}`);
   }
 };
 
@@ -29,7 +29,7 @@ const startServer = async (): Promise<void> => {
 
   app.listen(env.port, () => {
     console.log(
-      `[SafeCare] Server running on http://localhost:${env.port} (${env.nodeEnv})`
+      `[HomeFix] Server running on http://localhost:${env.port} (${env.nodeEnv})`
     );
   });
 };

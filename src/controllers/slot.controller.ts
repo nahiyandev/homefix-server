@@ -27,11 +27,11 @@ const SLOT_ALLOWED_FIELDS = [
   "mode",
 ] as const;
 
-const SLOT_EXTRA_PROTECTED_FIELDS = ["doctor"] as const;
+const SLOT_EXTRA_PROTECTED_FIELDS = ["Provider"] as const;
 
 const formatSlot = (slot: ISlot) => ({
   id: String(slot._id),
-  doctor: String(slot.doctor),
+  Provider: String(slot.Provider),
   date: slot.date,
   startTime: slot.startTime,
   endTime: slot.endTime,
@@ -113,7 +113,7 @@ const validateSlotPayload = (
 };
 
 const hasOverlappingSlot = async (
-  doctorId: mongoose.Types.ObjectId,
+  ProviderId: mongoose.Types.ObjectId,
   date: Date,
   startMinutes: number,
   endMinutes: number,
@@ -122,7 +122,7 @@ const hasOverlappingSlot = async (
   const { start, end } = getUtcDayRange(date);
 
   const query: Record<string, unknown> = {
-    doctor: doctorId,
+    Provider: ProviderId,
     date: { $gte: start, $lt: end },
   };
 
@@ -159,10 +159,10 @@ export const getMySlots = async (
 
   try {
     await releaseExpiredHolds({
-      doctorId: req.user._id as mongoose.Types.ObjectId,
+      ProviderId: req.user._id as mongoose.Types.ObjectId,
     });
 
-    const slots = await Slot.find({ doctor: req.user._id });
+    const slots = await Slot.find({ Provider: req.user._id });
 
     slots.sort((a, b) => {
       const dateDiff = a.date.getTime() - b.date.getTime();
@@ -224,7 +224,7 @@ export const createSlot = async (
     }
 
     const slot = await Slot.create({
-      doctor: req.user._id,
+      Provider: req.user._id,
       date,
       startTime,
       endTime,
@@ -234,7 +234,7 @@ export const createSlot = async (
     });
 
     emitSlotUpdate({
-      doctorId: String(req.user._id),
+      ProviderId: String(req.user._id),
       slotId: String(slot._id),
       action: "created",
       isBooked: false,
@@ -273,7 +273,7 @@ export const updateSlot = async (
       return;
     }
 
-    if (String(slot.doctor) !== String(req.user._id)) {
+    if (String(slot.Provider) !== String(req.user._id)) {
       sendError(res, 404, "Slot not found.");
       return;
     }
@@ -333,7 +333,7 @@ export const updateSlot = async (
     await slot.save();
 
     emitSlotUpdate({
-      doctorId: String(req.user._id),
+      ProviderId: String(req.user._id),
       slotId: String(slot._id),
       action: "updated",
       isBooked: Boolean(slot.isBooked),
@@ -372,7 +372,7 @@ export const deleteSlot = async (
       return;
     }
 
-    if (String(slot.doctor) !== String(req.user._id)) {
+    if (String(slot.Provider) !== String(req.user._id)) {
       sendError(res, 404, "Slot not found.");
       return;
     }
@@ -386,7 +386,7 @@ export const deleteSlot = async (
     await slot.deleteOne();
 
     emitSlotUpdate({
-      doctorId: String(req.user._id),
+      ProviderId: String(req.user._id),
       slotId: String(slot._id),
       action: "deleted",
       date: deletedDate,
@@ -402,12 +402,12 @@ export const deleteSlot = async (
   }
 };
 
-export const streamDoctorSlots = (req: Request, res: Response): void => {
-  const doctorId =
-    typeof req.query.doctorId === "string" ? req.query.doctorId.trim() : "";
+export const streamProviderSlots = (req: Request, res: Response): void => {
+  const ProviderId =
+    typeof req.query.ProviderId === "string" ? req.query.ProviderId.trim() : "";
 
-  if (!doctorId || !mongoose.Types.ObjectId.isValid(doctorId)) {
-    sendError(res, 400, "Valid doctorId query parameter is required.", "VALIDATION_ERROR");
+  if (!ProviderId || !mongoose.Types.ObjectId.isValid(ProviderId)) {
+    sendError(res, 400, "Valid ProviderId query parameter is required.", "VALIDATION_ERROR");
     return;
   }
 
@@ -418,10 +418,10 @@ export const streamDoctorSlots = (req: Request, res: Response): void => {
   res.flushHeaders?.();
 
   res.write(
-    `event: connected\ndata: ${JSON.stringify({ doctorId, timestamp: new Date().toISOString() })}\n\n`
+    `event: connected\ndata: ${JSON.stringify({ ProviderId, timestamp: new Date().toISOString() })}\n\n`
   );
 
-  const unsubscribe = subscribeSlotUpdates(doctorId, (payload) => {
+  const unsubscribe = subscribeSlotUpdates(ProviderId, (payload) => {
     try {
       res.write(`event: slot_update\ndata: ${JSON.stringify(payload)}\n\n`);
     } catch {

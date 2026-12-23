@@ -1,13 +1,13 @@
 import mongoose, { type Document, type Model, Schema } from "mongoose";
 
-export const APPOINTMENT_STATUSES = [
+export const Booking_STATUSES = [
   "Pending",
   "Confirmed",
   "In-Progress",
   "Completed",
   "Cancelled",
 ] as const;
-export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number];
+export type BookingStatus = (typeof Booking_STATUSES)[number];
 
 export const ATTENDANCE_STATUSES = [
   "Not Marked",
@@ -22,15 +22,15 @@ export const PAYMENT_STATUSES = [
   "Failed",
   "Cancelled",
 ] as const;
-export type AppointmentPaymentStatus = (typeof PAYMENT_STATUSES)[number];
+export type BookingPaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
 export const PENDING_HOLD_DURATION_MS = 30 * 60 * 1000;
 
 export type ConsultationMode = "Online" | "Offline" | "In-Person";
 
-export interface IAppointment extends Document {
-  patient: mongoose.Types.ObjectId;
-  doctor: mongoose.Types.ObjectId;
+export interface IBooking extends Document {
+  Customer: mongoose.Types.ObjectId;
+  Provider: mongoose.Types.ObjectId;
   slot?: mongoose.Types.ObjectId;
   date: Date;
   slotTime: string;
@@ -39,9 +39,9 @@ export interface IAppointment extends Document {
   reason?: string;
   medicalHistory?: string;
   meetingLink?: string;
-  status: AppointmentStatus;
+  status: BookingStatus;
   attendance: AttendanceStatus;
-  paymentStatus: AppointmentPaymentStatus;
+  paymentStatus: BookingPaymentStatus;
   transactionId?: string;
   stripeSessionId?: string;
   consultationFee: number;
@@ -50,17 +50,17 @@ export interface IAppointment extends Document {
   createdAt: Date;
 }
 
-const appointmentSchema = new Schema<IAppointment>(
+const BookingSchema = new Schema<IBooking>(
   {
-    patient: {
+    Customer: {
       type: Schema.Types.ObjectId,
       ref: "User",
-      required: [true, "Patient is required"],
+      required: [true, "Customer is required"],
     },
-    doctor: {
+    Provider: {
       type: Schema.Types.ObjectId,
       ref: "User",
-      required: [true, "Doctor is required"],
+      required: [true, "Provider is required"],
     },
     slot: {
       type: Schema.Types.ObjectId,
@@ -69,7 +69,7 @@ const appointmentSchema = new Schema<IAppointment>(
     },
     date: {
       type: Date,
-      required: [true, "Appointment date is required"],
+      required: [true, "Booking date is required"],
     },
     slotTime: {
       type: String,
@@ -103,7 +103,7 @@ const appointmentSchema = new Schema<IAppointment>(
     },
     status: {
       type: String,
-      enum: APPOINTMENT_STATUSES,
+      enum: Booking_STATUSES,
       default: "Pending",
     },
     attendance: {
@@ -163,9 +163,9 @@ const appointmentSchema = new Schema<IAppointment>(
   }
 );
 
-// Atomic DB-level guard preventing double-booked Confirmed appointments for the same doctor + date + slot
-appointmentSchema.index(
-  { doctor: 1, date: 1, slot: 1 },
+// Atomic DB-level guard preventing double-booked Confirmed Bookings for the same Provider + date + slot
+BookingSchema.index(
+  { Provider: 1, date: 1, slot: 1 },
   {
     unique: true,
     partialFilterExpression: {
@@ -175,8 +175,8 @@ appointmentSchema.index(
   }
 );
 
-appointmentSchema.index({ status: 1, paymentStatus: 1, holdExpiresAt: 1 });
+BookingSchema.index({ status: 1, paymentStatus: 1, holdExpiresAt: 1 });
 
-export const Appointment: Model<IAppointment> =
-  (mongoose.models.Appointment as Model<IAppointment> | undefined) ||
-  mongoose.model<IAppointment>("Appointment", appointmentSchema);
+export const Booking: Model<IBooking> =
+  (mongoose.models.Booking as Model<IBooking> | undefined) ||
+  mongoose.model<IBooking>("Booking", BookingSchema);

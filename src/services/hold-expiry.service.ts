@@ -1,25 +1,25 @@
 import mongoose from "mongoose";
 import {
-  Appointment,
+  Booking,
   PENDING_HOLD_DURATION_MS,
-} from "../models/appointment.model";
+} from "../models/Booking.model";
 import { Slot } from "../models/slot.model";
 import { Transaction } from "../models/transaction.model";
 import { emitSlotUpdate } from "./slot-events.service";
 
 export interface ReleaseExpiredHoldsFilter {
-  doctorId?: mongoose.Types.ObjectId | string;
+  ProviderId?: mongoose.Types.ObjectId | string;
   slotId?: mongoose.Types.ObjectId | string;
   now?: Date;
 }
 
 export interface ReleaseExpiredHoldsResult {
-  releasedAppointments: number;
+  releasedBookings: number;
   releasedSlots: number;
 }
 
 /**
- * Finds Pending, non-Paid appointments whose 30-minute hold has expired,
+ * Finds Pending, non-Paid Bookings whose 30-minute hold has expired,
  * marks them Cancelled (preserving history — never deleting), and frees
  * their reserved slots as long as no Paid/Confirmed/active Pending booking
  * holds the same slot.
@@ -49,53 +49,53 @@ export const releaseExpiredHolds = async (
     ],
   };
 
-  if (filter.doctorId) {
-    query.doctor = filter.doctorId;
+  if (filter.ProviderId) {
+    query.Provider = filter.ProviderId;
   }
 
   if (filter.slotId) {
     query.slot = filter.slotId;
   }
 
-  const expiredAppointments = await Appointment.find(query)
+  const expiredBookings = await Booking.find(query)
     .select("_id slot")
     .lean();
 
-  if (expiredAppointments.length === 0) {
-    return { releasedAppointments: 0, releasedSlots: 0 };
+  if (expiredBookings.length === 0) {
+    return { releasedBookings: 0, releasedSlots: 0 };
   }
 
-  const rawAppointmentIds = expiredAppointments.map((a) => a._id);
+  const rawBookingIds = expiredBookings.map((a) => a._id);
 
-  // Do not cancel pending appointments that already have a pending bKash/Nagad TrxID awaiting verification
+  // Do not cancel pending Bookings that already have a pending bKash/Nagad TrxID awaiting verification
   const pendingMfsRows = await Transaction.find({
-    appointment: { $in: rawAppointmentIds },
+    Booking: { $in: rawBookingIds },
     mfsStatus: "pending",
   })
-    .select("appointment")
+    .select("Booking")
     .lean();
 
   const protectedIds = new Set(
     pendingMfsRows
-      .map((row) => (row.appointment ? String(row.appointment) : ""))
+      .map((row) => (row.Booking ? String(row.Booking) : ""))
       .filter(Boolean)
   );
 
-  const releasableAppointments = expiredAppointments.filter(
+  const releasableBookings = expiredBookings.filter(
     (a) => !protectedIds.has(String(a._id))
   );
 
-  if (releasableAppointments.length === 0) {
-    return { releasedAppointments: 0, releasedSlots: 0 };
+  if (releasableBookings.length === 0) {
+    return { releasedBookings: 0, releasedSlots: 0 };
   }
 
-  const appointmentIds = releasableAppointments.map((a) => a._id);
+  const BookingIds = releasableBookings.map((a) => a._id);
 
   // Guard status + paymentStatus again on write so a concurrent payment
   // completing in the same millisecond is never cancelled.
-  const updateRes = await Appointment.updateMany(
+  const updateRes = await Booking.updateMany(
     {
-      _id: { $in: appointmentIds },
+      _id: { $in: BookingIds },
       status: "Pending",
       paymentStatus: { $ne: "Paid" },
     },
@@ -106,7 +106,7 @@ export const releaseExpiredHolds = async (
 
   const candidateSlotIds = Array.from(
     new Set(
-      releasableAppointments
+      releasableBookings
         .map((a) => (a.slot ? String(a.slot) : ""))
         .filter(Boolean)
     )
@@ -115,7 +115,7 @@ export const releaseExpiredHolds = async (
   let releasedSlots = 0;
 
   for (const slotId of candidateSlotIds) {
-    const stillOccupied = await Appointment.exists({
+    const stillOccupied = await Booking.exists({
       slot: slotId,
       $or: [
         { status: "Confirmed" },
@@ -133,7 +133,7 @@ export const releaseExpiredHolds = async (
       if (releasedSlot) {
         releasedSlots += 1;
         emitSlotUpdate({
-          doctorId: String(releasedSlot.doctor),
+          ProviderId: String(releasedSlot.Provider),
           slotId: String(releasedSlot._id),
           action: "released",
           isBooked: false,
@@ -144,7 +144,7 @@ export const releaseExpiredHolds = async (
   }
 
   return {
-    releasedAppointments: updateRes.modifiedCount,
+    releasedBookings: updateRes.modifiedCount,
     releasedSlots,
   };
 };

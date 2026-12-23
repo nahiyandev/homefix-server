@@ -3,8 +3,8 @@ import mongoose, { type Document, type Model, Schema } from "mongoose";
 export const NOTIFICATION_TYPES = [
   "booking_created",
   "payment_received",
-  "doctor_verified",
-  "appointment_updated",
+  "Provider_verified",
+  "Booking_updated",
 ] as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];

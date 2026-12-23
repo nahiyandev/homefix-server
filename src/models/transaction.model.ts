@@ -22,9 +22,9 @@ export const MFS_STATUSES = ["pending", "verified", "rejected"] as const;
 export type MfsStatus = (typeof MFS_STATUSES)[number];
 
 export interface ITransaction extends Document {
-  patient: mongoose.Types.ObjectId;
-  doctor?: mongoose.Types.ObjectId;
-  appointment?: mongoose.Types.ObjectId;
+  Customer: mongoose.Types.ObjectId;
+  Provider?: mongoose.Types.ObjectId;
+  Booking?: mongoose.Types.ObjectId;
   amount: number;
   method: string;
   gateway?: TransactionGateway;
@@ -42,19 +42,19 @@ export interface ITransaction extends Document {
 
 const transactionSchema = new Schema<ITransaction>(
   {
-    patient: {
+    Customer: {
       type: Schema.Types.ObjectId,
       ref: "User",
-      required: [true, "Patient is required"],
+      required: [true, "Customer is required"],
     },
-    doctor: {
+    Provider: {
       type: Schema.Types.ObjectId,
       ref: "User",
       default: undefined,
     },
-    appointment: {
+    Booking: {
       type: Schema.Types.ObjectId,
-      ref: "Appointment",
+      ref: "Booking",
       default: undefined,
     },
     amount: {
@@ -141,7 +141,7 @@ const transactionSchema = new Schema<ITransaction>(
   }
 );
 
-transactionSchema.index({ appointment: 1, mfsStatus: 1 });
+transactionSchema.index({ Booking: 1, mfsStatus: 1 });
 transactionSchema.index({ gateway: 1, status: 1, createdAt: -1 });
 
 export const Transaction: Model<ITransaction> =

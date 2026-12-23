@@ -1,9 +1,9 @@
 import type { Request, Response } from "express";
 import { env } from "../config/env";
-import { Appointment } from "../models/appointment.model";
+import { Booking } from "../models/Booking.model";
 import {
   isEmailConfigured,
-  sendAppointmentReminderEmail,
+  sendBookingReminderEmail,
 } from "../services/email.service";
 import { normalizeConsultationMode } from "../utils/meeting";
 import { sendError } from "../utils/http-error";
@@ -15,7 +15,7 @@ interface PopulatedUserEmail {
   location?: string;
 }
 
-export const sendAppointmentReminders = async (
+export const sendBookingReminders = async (
   req: Request,
   res: Response
 ): Promise<void> => {
@@ -42,7 +42,7 @@ export const sendAppointmentReminders = async (
     );
     const next24hEnd = new Date(now.getTime() + 24 * 60 * 60 * 1000);
 
-    const candidates = await Appointment.find({
+    const candidates = await Booking.find({
       status: "Confirmed",
       date: { $gte: startOfTodayUtc, $lte: next24hEnd },
       $or: [{ reminderSentAt: { $exists: false } }, { reminderSentAt: null }],
@@ -56,7 +56,7 @@ export const sendAppointmentReminders = async (
     const emailReady = isEmailConfigured();
 
     for (const candidate of candidates) {
-      const claimed = await Appointment.findOneAndUpdate(
+      const claimed = await Booking.findOneAndUpdate(
         {
           _id: candidate._id,
           $or: [
@@ -67,8 +67,8 @@ export const sendAppointmentReminders = async (
         { $set: { reminderSentAt: new Date() } },
         { returnDocument: "after" }
       )
-        .populate("patient", "name email")
-        .populate("doctor", "name email clinic location");
+        .populate("Customer", "name email")
+        .populate("Provider", "name email clinic location");
 
       if (!claimed) continue;
       processed += 1;
@@ -78,20 +78,20 @@ export const sendAppointmentReminders = async (
         continue;
       }
 
-      const patient = claimed.patient as unknown as PopulatedUserEmail | null;
-      const doctor = claimed.doctor as unknown as PopulatedUserEmail | null;
+      const Customer = claimed.Customer as unknown as PopulatedUserEmail | null;
+      const Provider = claimed.Provider as unknown as PopulatedUserEmail | null;
       const dateStr = claimed.date.toISOString().slice(0, 10);
       const mode = normalizeConsultationMode(claimed.consultationMode);
       const clinicText =
-        [doctor?.clinic, doctor?.location].filter(Boolean).join(", ") || "...";
+        [Provider?.clinic, Provider?.location].filter(Boolean).join(", ") || "...";
 
       const tasks: Array<Promise<{ sent: boolean }>> = [];
-      if (patient?.email) {
+      if (Customer?.email) {
         tasks.push(
-          sendAppointmentReminderEmail({
-            to: patient.email,
-            recipientName: patient.name || "Patient",
-            otherPartyName: doctor?.name || "Your Specialist",
+          sendBookingReminderEmail({
+            to: Customer.email,
+            recipientName: Customer.name || "Customer",
+            otherPartyName: Provider?.name || "Your Specialist",
             date: dateStr,
             slotTime: claimed.slotTime,
             mode,
@@ -100,12 +100,12 @@ export const sendAppointmentReminders = async (
           })
         );
       }
-      if (doctor?.email) {
+      if (Provider?.email) {
         tasks.push(
-          sendAppointmentReminderEmail({
-            to: doctor.email,
-            recipientName: doctor.name || "Doctor",
-            otherPartyName: patient?.name || "Patient",
+          sendBookingReminderEmail({
+            to: Provider.email,
+            recipientName: Provider.name || "Provider",
+            otherPartyName: Customer?.name || "Customer",
             date: dateStr,
             slotTime: claimed.slotTime,
             mode,
@@ -131,6 +131,6 @@ export const sendAppointmentReminders = async (
       emailConfigured: emailReady,
     });
   } catch {
-    sendError(res, 500, "Failed to process appointment reminders.");
+    sendError(res, 500, "Failed to process Booking reminders.");
   }
 };

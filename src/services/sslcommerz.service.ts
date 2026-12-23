@@ -21,7 +21,7 @@ const getStoreCredentials = (): { storeId: string; storePassword: string } => {
 
 export interface SslCommerzInitParams {
   transactionId: string;
-  appointmentId: string;
+  BookingId: string;
   amount: number;
   productName: string;
   customerName: string;
@@ -46,9 +46,9 @@ export const initiateSslCommerzSession = async (
     total_amount: String(params.amount),
     currency: "BDT",
     tran_id: params.transactionId,
-    success_url: `${env.serverUrl}/api/payments/success?appointmentId=${encodeURIComponent(params.appointmentId)}`,
-    fail_url: `${env.serverUrl}/api/payments/fail?appointmentId=${encodeURIComponent(params.appointmentId)}`,
-    cancel_url: `${env.serverUrl}/api/payments/cancel?appointmentId=${encodeURIComponent(params.appointmentId)}`,
+    success_url: `${env.serverUrl}/api/payments/success?BookingId=${encodeURIComponent(params.BookingId)}`,
+    fail_url: `${env.serverUrl}/api/payments/fail?BookingId=${encodeURIComponent(params.BookingId)}`,
+    cancel_url: `${env.serverUrl}/api/payments/cancel?BookingId=${encodeURIComponent(params.BookingId)}`,
     ipn_url: `${env.serverUrl}/api/payments/ipn`,
     shipping_method: "NO",
     product_name: params.productName,
@@ -60,7 +60,7 @@ export const initiateSslCommerzSession = async (
     cus_city: "Dhaka",
     cus_country: "Bangladesh",
     cus_phone: params.customerPhone || "01700000000",
-    value_a: params.appointmentId,
+    value_a: params.BookingId,
   });
 
   const response = await fetch(SSLCOMMERZ_SANDBOX_INIT_URL, {
