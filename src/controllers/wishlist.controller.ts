@@ -63,7 +63,7 @@ export const addToWishlist = async (
     typeof req.params.ProviderId === "string" ? req.params.ProviderId.trim() : "";
 
   if (!mongoose.Types.ObjectId.isValid(ProviderId)) {
-    sendError(res, 404, "Specialist not found.");
+    sendError(res, 404, "Provider not found.");
     return;
   }
 
@@ -76,7 +76,7 @@ export const addToWishlist = async (
     });
 
     if (!Provider) {
-      sendError(res, 404, "Verified specialist not found.");
+      sendError(res, 404, "Verified provider not found.");
       return;
     }
 
@@ -92,7 +92,7 @@ export const addToWishlist = async (
     if (existing) {
       res.status(200).json({
         status: "ok",
-        message: "Specialist is already in your wishlist.",
+        message: "Provider is already in your wishlist.",
         Provider: Provider.toPublicProvider(ratingStats),
       });
       return;
@@ -105,7 +105,7 @@ export const addToWishlist = async (
 
     res.status(201).json({
       status: "ok",
-      message: "Specialist saved to your wishlist.",
+      message: "Provider saved to your wishlist.",
       Provider: Provider.toPublicProvider(ratingStats),
     });
   } catch (error) {
@@ -117,12 +117,12 @@ export const addToWishlist = async (
     ) {
       res.status(200).json({
         status: "ok",
-        message: "Specialist is already in your wishlist.",
+        message: "Provider is already in your wishlist.",
       });
       return;
     }
 
-    sendError(res, 500, "Failed to save specialist to wishlist.");
+    sendError(res, 500, "Failed to save provider to wishlist.");
   }
 };
 
@@ -139,7 +139,7 @@ export const removeFromWishlist = async (
     typeof req.params.ProviderId === "string" ? req.params.ProviderId.trim() : "";
 
   if (!mongoose.Types.ObjectId.isValid(ProviderId)) {
-    sendError(res, 404, "Specialist not found.");
+    sendError(res, 404, "Provider not found.");
     return;
   }
 
@@ -151,10 +151,10 @@ export const removeFromWishlist = async (
 
     res.status(200).json({
       status: "ok",
-      message: "Removed specialist from your wishlist.",
+      message: "Removed provider from your wishlist.",
       ProviderId,
     });
   } catch {
-    sendError(res, 500, "Failed to remove specialist from wishlist.");
+    sendError(res, 500, "Failed to remove provider from wishlist.");
   }
 };

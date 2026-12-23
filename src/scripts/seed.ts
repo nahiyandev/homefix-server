@@ -1,8 +1,7 @@
 import mongoose from "mongoose";
 import { connectDatabase } from "../config/db";
 import { Booking } from "../models/Booking.model";
-import { Department } from "../models/department.model";
-import { Prescription } from "../models/prescription.model";
+import { Category } from "../models/category.model";
 import { Review } from "../models/review.model";
 import { Slot } from "../models/slot.model";
 import { Transaction } from "../models/transaction.model";
@@ -11,7 +10,7 @@ import { Wishlist } from "../models/wishlist.model";
 
 // Legacy demo Provider accounts removed so the directory is 100% dynamic.
 // Running the seed script deletes any of these accounts (and their attached
-// slots, Bookings, prescriptions, reviews, transactions, and wishlists)
+// slots, bookings, reviews, transactions, and wishlists)
 // from an existing database.
 const REMOVED_DEMO_Provider_EMAILS: string[] = [
   "farhana.rahman@HomeFix.com",
@@ -28,7 +27,7 @@ interface SeedAccount {
   email: string;
   password: string;
   role: UserRole;
-  department?: string;
+  category?: string;
   consultationFee?: number;
   location?: string;
   isVerified?: boolean;
@@ -49,7 +48,7 @@ const SEED_ACCOUNTS: SeedAccount[] = [
     email: "Provider@HomeFix.com",
     password: "Provider@1234",
     role: "operator",
-    department: "Electrical",
+    category: "Electrical",
     consultationFee: 800,
     location: "Dhaka",
     isVerified: false,
@@ -62,7 +61,7 @@ const SEED_ACCOUNTS: SeedAccount[] = [
   },
 ];
 
-const SEED_DEPARTMENTS: Array<{ name: string; description: string }> = [
+const SEED_CATEGORIES: Array<{ name: string; description: string }> = [
   {
     name: "Cleaning",
     description: "Home deep cleaning, kitchen and bathroom cleaning, sofa and carpet cleaning.",
@@ -81,7 +80,7 @@ const SEED_DEPARTMENTS: Array<{ name: string; description: string }> = [
   },
   {
     name: "Painting",
-    description: "Interior and exterior wall painting, color consultation.",
+    description: "Interior and exterior wall painting, color planning.",
   },
 ];
 
@@ -104,21 +103,12 @@ const seedDatabase = async (): Promise<void> => {
       const [
         slotRes,
         apptRes,
-        rxRes,
         reviewRes,
         txRes,
         wishlistRes,
       ] = await Promise.all([
         Slot.deleteMany({ Provider: ProviderId }),
         Booking.deleteMany({ Provider: ProviderId }),
-        Prescription.deleteMany({
-          $or: [
-            { Provider: ProviderId },
-            ...(BookingIds.length > 0
-              ? [{ Booking: { $in: BookingIds } }]
-              : []),
-          ],
-        }),
         Review.deleteMany({
           $or: [
             { Provider: ProviderId },
@@ -140,7 +130,7 @@ const seedDatabase = async (): Promise<void> => {
 
       await User.deleteOne({ _id: ProviderId });
       console.log(
-        `[HomeFix Seed] Deleted demo Provider ${demoProvider.email} (slots: ${slotRes.deletedCount}, Bookings: ${apptRes.deletedCount}, prescriptions: ${rxRes.deletedCount}, reviews: ${reviewRes.deletedCount}, transactions: ${txRes.deletedCount}, wishlists: ${wishlistRes.deletedCount})`
+        `[HomeFix Seed] Deleted demo Provider ${demoProvider.email} (slots: ${slotRes.deletedCount}, bookings: ${apptRes.deletedCount}, reviews: ${reviewRes.deletedCount}, transactions: ${txRes.deletedCount}, wishlists: ${wishlistRes.deletedCount})`
       );
     }
 
@@ -148,24 +138,24 @@ const seedDatabase = async (): Promise<void> => {
       console.log("[HomeFix Seed] No legacy demo Provider accounts found to delete.");
     }
 
-    // Seed the 6 admin-managed departments (idempotent)
-    for (const dept of SEED_DEPARTMENTS) {
-      const existingDept = await Department.findOne({
+    // Seed the 5 admin-managed service categories (idempotent)
+    for (const cat of SEED_CATEGORIES) {
+      const existingCat = await Category.findOne({
         name: new RegExp(
-          `^${dept.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+          `^${cat.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
           "i"
         ),
       });
 
-      if (existingDept) {
+      if (existingCat) {
         console.log(
-          `[HomeFix Seed] Skipped existing department: ${dept.name}`
+          `[HomeFix Seed] Skipped existing service category: ${cat.name}`
         );
         continue;
       }
 
-      await Department.create(dept);
-      console.log(`[HomeFix Seed] Created department: ${dept.name}`);
+      await Category.create(cat);
+      console.log(`[HomeFix Seed] Created service category: ${cat.name}`);
     }
 
     // Seed the 3 login test accounts (idempotent)
@@ -196,6 +186,10 @@ const seedDatabase = async (): Promise<void> => {
         if (account.email === "Provider@HomeFix.com") {
           if (existing.name !== account.name) {
             existing.name = account.name;
+            needsSave = true;
+          }
+          if (account.category && existing.category !== account.category) {
+            existing.category = account.category;
             needsSave = true;
           }
           if (existing.profileImage) {

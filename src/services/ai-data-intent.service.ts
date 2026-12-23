@@ -87,7 +87,7 @@ export const detectAccountIntents = (message: string): AccountDataIntentKind[] =
 interface PopulatedRef {
   _id: mongoose.Types.ObjectId;
   name?: string;
-  department?: string;
+  category?: string;
   clinic?: string;
 }
 
@@ -121,7 +121,7 @@ export const buildRoleScopedAccountContext = async (
       Booking.find({ Customer: user._id })
         .sort({ date: 1, createdAt: -1 })
         .limit(8)
-        .populate("Provider", "name department clinic"),
+        .populate("Provider", "name category clinic"),
       Transaction.find({ Customer: user._id })
         .sort({ createdAt: -1 })
         .limit(8),
@@ -136,9 +136,9 @@ export const buildRoleScopedAccountContext = async (
       lines.push(`Customer Bookings (${Bookings.length} shown):`);
       for (const appt of Bookings) {
         const doc = appt.Provider as unknown as PopulatedRef | null;
-        const docName = doc?.name || "Verified Specialist";
-        const dept = doc?.department ? ` (${doc.department})` : "";
-        const entry = `${formatIsoDate(appt.date)} at ${appt.slotTime} with ${docName}${dept} — Status: ${appt.status}, Payment: ${appt.paymentStatus}, Fee: ৳${appt.consultationFee}`;
+        const docName = doc?.name || "Verified Provider";
+        const cat = doc?.category ? ` (${doc.category})` : "";
+        const entry = `${formatIsoDate(appt.date)} at ${appt.slotTime} with ${docName}${cat} — Status: ${appt.status}, Payment: ${appt.paymentStatus}, Fee: ৳${appt.consultationFee}`;
         lines.push(`- ${entry}`);
         if (intents.includes("Bookings") || intents.includes("payments")) {
           accountDetails.push(entry);

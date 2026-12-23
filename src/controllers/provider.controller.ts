@@ -28,7 +28,7 @@ interface AggregatedProviderRow {
   name: string;
   profileImage?: string;
   bio?: string;
-  department?: string;
+  category?: string;
   clinic?: string;
   consultationFee?: number;
   location?: string;
@@ -53,7 +53,7 @@ const formatAggregatedProvider = (
   name: doc.name,
   ...(doc.profileImage ? { profileImage: doc.profileImage } : {}),
   ...(doc.bio ? { bio: doc.bio } : {}),
-  ...(doc.department ? { department: doc.department } : {}),
+  ...(doc.category ? { category: doc.category } : {}),
   ...(doc.clinic ? { clinic: doc.clinic } : {}),
   ...(typeof doc.consultationFee === "number"
     ? { consultationFee: doc.consultationFee }
@@ -178,7 +178,7 @@ export const getProviders = async (
   res: Response
 ): Promise<void> => {
   try {
-    const department = getQueryString(req.query.department);
+    const category = getQueryString(req.query.category);
     const location = getQueryString(req.query.location);
     const search = getQueryString(req.query.search);
     const minFeeRaw = getQueryString(req.query.minFee);
@@ -211,8 +211,8 @@ export const getProviders = async (
       isSuspended: { $ne: true },
     };
 
-    if (department && department.toLowerCase() !== "all") {
-      filter.department = new RegExp(`^${escapeRegex(department)}$`, "i");
+    if (category && category.toLowerCase() !== "all") {
+      filter.category = new RegExp(`^${escapeRegex(category)}$`, "i");
     }
 
     if (location) {
@@ -240,7 +240,7 @@ export const getProviders = async (
       const searchRegex = new RegExp(escapeRegex(search), "i");
       filter.$or = [
         { name: searchRegex },
-        { department: searchRegex },
+        { category: searchRegex },
         { location: searchRegex },
         { clinic: searchRegex },
       ];
@@ -293,7 +293,7 @@ export const getProviders = async (
         )
       );
   } catch {
-    sendError(res, 500, "Failed to load specialists.");
+    sendError(res, 500, "Failed to load providers.");
   }
 };
 
@@ -362,7 +362,7 @@ export const getFeaturedProviders = async (
       liveProviders,
     });
   } catch {
-    sendError(res, 500, "Failed to load featured specialists.");
+    sendError(res, 500, "Failed to load featured providers.");
   }
 };
 
@@ -373,7 +373,7 @@ export const getProviderById = async (
   const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
 
   if (!mongoose.Types.ObjectId.isValid(id)) {
-    sendError(res, 404, "Specialist not found.");
+    sendError(res, 404, "Provider not found.");
     return;
   }
 
@@ -386,7 +386,7 @@ export const getProviderById = async (
     });
 
     if (!Provider) {
-      sendError(res, 404, "Specialist not found.");
+      sendError(res, 404, "Provider not found.");
       return;
     }
 
@@ -399,7 +399,7 @@ export const getProviderById = async (
       Provider: Provider.toPublicProvider(ratingStats),
     });
   } catch {
-    sendError(res, 500, "Failed to load specialist profile.");
+    sendError(res, 500, "Failed to load provider profile.");
   }
 };
 
@@ -410,7 +410,7 @@ export const getProviderPublicSlots = async (
   const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
 
   if (!mongoose.Types.ObjectId.isValid(id)) {
-    sendError(res, 404, "Specialist not found.");
+    sendError(res, 404, "Provider not found.");
     return;
   }
 
@@ -423,7 +423,7 @@ export const getProviderPublicSlots = async (
     });
 
     if (!Provider) {
-      sendError(res, 404, "Verified specialist not found.");
+      sendError(res, 404, "Verified provider not found.");
       return;
     }
 
@@ -527,7 +527,7 @@ export const getProviderPublicSlots = async (
       }),
     });
   } catch {
-    sendError(res, 500, "Failed to load specialist slots.");
+    sendError(res, 500, "Failed to load provider slots.");
   }
 };
 
@@ -538,7 +538,7 @@ export const getProviderAvailabilityCalendar = async (
   const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
 
   if (!mongoose.Types.ObjectId.isValid(id)) {
-    sendError(res, 404, "Specialist not found.");
+    sendError(res, 404, "Provider not found.");
     return;
   }
 
@@ -575,7 +575,7 @@ export const getProviderAvailabilityCalendar = async (
     }).select("_id");
 
     if (!Provider) {
-      sendError(res, 404, "Specialist not found.");
+      sendError(res, 404, "Provider not found.");
       return;
     }
 

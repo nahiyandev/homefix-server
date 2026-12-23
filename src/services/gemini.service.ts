@@ -1,5 +1,5 @@
 import { env } from "../config/env";
-import { Department } from "../models/department.model";
+import { Category } from "../models/category.model";
 import type { RoleScopedAccountContext } from "./ai-data-intent.service";
 
 export class AiUnavailableError extends Error {
@@ -21,13 +21,13 @@ const getGeminiApiKeyLazy = (): string => {
   return key;
 };
 
-export const FIXED_HEALTH_DISCLAIMER =
-  "This assistant gives general health information only. It is not a diagnosis. Please consult a verified Provider.";
+export const FIXED_SERVICE_DISCLAIMER =
+  "This assistant provides general home maintenance guidance only. Always book a verified HomeFix provider for technical repairs.";
 
-const getActiveDepartmentsFromDb = async (): Promise<string[]> => {
+const getActiveCategoriesFromDb = async (): Promise<string[]> => {
   try {
-    const departments = await Department.find({}).sort({ name: 1 }).select("name");
-    return departments
+    const categories = await Category.find({}).sort({ name: 1 }).select("name");
+    return categories
       .map((item) => item.name.trim())
       .filter((name) => name.length > 0);
   } catch {
@@ -40,7 +40,7 @@ export interface ChatHistoryItem {
   content: string;
 }
 
-export interface StructuredHealthReply {
+export interface StructuredServiceReply {
   isEmergency: boolean;
   urgentWarning?: string;
   summary: string;
@@ -53,21 +53,15 @@ export interface StructuredHealthReply {
 }
 
 const EMERGENCY_PATTERNS: RegExp[] = [
-  /\bchest\s*pain\b/i,
-  /\bchest\s*tightness\b/i,
-  /\bdifficulty\s*breathing\b/i,
-  /\bshortness\s*of\s*breath\b/i,
-  /\bcan(?:'|no)?t\s*breathe\b/i,
-  /\bheavy\s*bleeding\b/i,
-  /\bsevere\s*bleeding\b/i,
-  /\buncontrolled\s*bleeding\b/i,
-  /\bloss\s*of\s*consciousness\b/i,
-  /\bunconscious\b/i,
-  /\bpassed\s*out\b/i,
-  /\bsevere\s*head\s*injury\b/i,
-  /\bhead\s*trauma\b/i,
-  /\bsudden\s*paralysis\b/i,
-  /\bslurred\s*speech\b/i,
+  /\bgas\s*leak\b/i,
+  /\bsmell\s*gas\b/i,
+  /\belectrical\s*fire\b/i,
+  /\bsparks?\s*(from|in)\b/i,
+  /\bburning\s*smell\b/i,
+  /\bshort\s*circuit\b/i,
+  /\bburst\s*pipe\b/i,
+  /\bflooding\b/i,
+  /\bwater\s*flood\b/i,
 ];
 
 const hasEmergencySignal = (message: string): boolean => {
@@ -75,43 +69,43 @@ const hasEmergencySignal = (message: string): boolean => {
 };
 
 const buildSystemInstruction = (
-  departments: string[],
+  categories: string[],
   hasAccountIntent: boolean
 ): string => {
-  const deptRule =
-    departments.length > 0
-      ? `5. Suggest 1 to 3 relevant departments ONLY from this exact list currently available on HomeFix: ${departments.join(", ")}.`
-      : `5. Suggest 1 to 3 relevant medical specialties for the symptoms described.`;
+  const catRule =
+    categories.length > 0
+      ? `5. Suggest 1 to 3 relevant service categories ONLY from this exact list currently available on HomeFix: ${categories.join(", ")}.`
+      : `5. Suggest 1 to 3 relevant home service categories (Cleaning, Electrical, Plumbing, AC Repair, Painting).`;
 
-  const deptSchemaNote =
-    departments.length > 0
-      ? `string[] (1 to 3 items from: ${departments.join(", ")})`
-      : `string[] (1 to 3 relevant medical specialties)`;
+  const catSchemaNote =
+    categories.length > 0
+      ? `string[] (1 to 3 items from: ${categories.join(", ")})`
+      : `string[] (1 to 3 relevant home service categories)`;
 
   const accountRule = hasAccountIntent
-    ? `7. DB-GROUNDED ACCOUNT RULE: The user is asking about Bookings, payments, or earnings. Answer accurately in the user's language (Bangla or English) using ONLY the facts in [VERIFIED_ACCOUNT_CONTEXT]. Put a clear direct answer in "summary". Never invent, guess, or reveal any other account data. If the user asks about another user's Booking, payment, or account, refuse clearly and state you cannot access other accounts. If no matching records exist in [VERIFIED_ACCOUNT_CONTEXT], state honestly that there are none. If the message has no medical symptoms, return empty arrays [] for possibleAreas, selfCare, warningSigns, and suggestedSpecialties.`
-    : `7. ACCOUNT DATA PRIVACY RULE: Never invent, guess, or reveal any other account data. If the user asks about Bookings, payments, or another user's account and no [VERIFIED_ACCOUNT_CONTEXT] is provided, state clearly that you cannot see that information.`;
+    ? `7. DB-GROUNDED ACCOUNT RULE: The user is asking about bookings, payments, or earnings. Answer accurately in the user's language (Bangla or English) using ONLY the facts in [VERIFIED_ACCOUNT_CONTEXT]. Put a clear direct answer in "summary". Never invent, guess, or reveal any other account data. If the user asks about another user's booking, payment, or account, refuse clearly and state you cannot access other accounts. If no matching records exist in [VERIFIED_ACCOUNT_CONTEXT], state honestly that there are none. If the message has no home service issue, return empty arrays [] for possibleAreas, selfCare, warningSigns, and suggestedSpecialties.`
+    : `7. ACCOUNT DATA PRIVACY RULE: Never invent, guess, or reveal any other account data. If the user asks about bookings, payments, or another user's account and no [VERIFIED_ACCOUNT_CONTEXT] is provided, state clearly that you cannot see that information.`;
 
-  return `You are the HomeFix Health Information Assistant for a telehealth specialist booking platform.
+  return `You are the HomeFix Home Service Assistant for a home service booking platform (Cleaning, Electrical, Plumbing, AC Repair, Painting).
 
-HARD SAFETY RULES (NEVER VIOLATE):
-1. NEVER give a definite medical diagnosis.
-2. NEVER name a specific disease as certain or state "you have <condition>". Always phrase possibleAreas as general possibilities (e.g., "May relate to viral respiratory illness", "Could be associated with tension or hydration issues").
-3. NEVER prescribe or recommend any specific medicine, drug name, brand name, or dosage (no mg, tablets, pills, or dosing schedules). Keep selfCare strictly to safe, general non-medication comfort measures (rest, fluids, cool compress, posture, monitoring temperature, keeping a symptom log).
-4. EMERGENCY RULE: If the user mentions ANY emergency signs (such as chest pain, difficulty breathing, shortness of breath, heavy bleeding, loss of consciousness, fainting, or severe head injury), you MUST set isEmergency to true, put an urgent-care warning in urgentWarning instructing them to seek immediate emergency medical care or call 999 right away, and start summary with an urgent-care warning.
-${deptRule}
-6. Return ONLY valid JSON matching the requested schema. Keep every item concise, clear, and empathetic.
+SAFETY & GUIDANCE RULES (NEVER VIOLATE):
+1. Provide practical, safe troubleshooting guidance without encouraging dangerous DIY electrical, gas, or structural work.
+2. Phrase possibleAreas as likely causes of the home issue (e.g., "Clogged AC filter or low refrigerant", "Worn tap washer or loose pipe joint").
+3. Keep selfCare strictly to safe, simple homeowner prep steps before the technician arrives (turning off main valve/breaker, clearing the work area, taking a photo).
+4. EMERGENCY RULE: If the user mentions ANY safety hazard (gas leak, sparks, burning wire smell, electrical fire, burst pipe flooding), you MUST set isEmergency to true, put an urgent safety warning in urgentWarning instructing them to shut off power/water/gas safely and evacuate or call emergency services (999) if needed, and start summary with an urgent safety warning.
+${catRule}
+6. Return ONLY valid JSON matching the requested schema. Keep every item concise, clear, and helpful.
 ${accountRule}
 
 Required JSON shape:
 {
   "isEmergency": boolean,
-  "urgentWarning": string (non-empty urgent warning if isEmergency is true, otherwise empty string),
-  "summary": string (one concise line answering the user's question or restating what the Customer described; if emergency, start with an urgent-care warning),
-  "possibleAreas": string[] (2 to 4 general non-diagnostic areas for symptom questions, or [] for pure account/booking questions),
-  "selfCare": string[] (3 to 5 simple, safe, non-medication self-care steps for symptom questions, or [] for pure account/booking questions),
-  "warningSigns": string[] (3 to 5 red-flag symptoms for symptom questions, or [] for pure account/booking questions),
-  "suggestedSpecialties": ${deptSchemaNote}
+  "urgentWarning": string (non-empty urgent safety warning if isEmergency is true, otherwise empty string),
+  "summary": string (one concise line answering the user's question or summarizing the home issue; if emergency, start with a safety warning),
+  "possibleAreas": string[] (2 to 4 likely causes for home service questions, or [] for pure account/booking questions),
+  "selfCare": string[] (3 to 5 safe prep steps before the provider arrives, or [] for pure account/booking questions),
+  "warningSigns": string[] (3 to 5 safety signs that require urgent professional help, or [] for pure account/booking questions),
+  "suggestedSpecialties": ${catSchemaNote}
 }`;
 };
 
@@ -177,20 +171,23 @@ const normalizeStringArray = (
   return cleaned.length > 0 ? cleaned : minFallback;
 };
 
-const normalizeSpecialties = (
+const normalizeCategories = (
   value: unknown,
-  availableDepartments: string[]
+  availableCategories: string[]
 ): string[] => {
-  if (availableDepartments.length === 0) {
+  if (availableCategories.length === 0) {
     if (!Array.isArray(value)) return [];
     return value
-      .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+      .filter(
+        (item): item is string =>
+          typeof item === "string" && item.trim().length > 0
+      )
       .map((item) => item.trim())
       .slice(0, 3);
   }
 
   const validSet = new Map(
-    availableDepartments.map((dept) => [dept.toLowerCase(), dept])
+    availableCategories.map((cat) => [cat.toLowerCase(), cat])
   );
 
   const matched: string[] = [];
@@ -206,8 +203,7 @@ const normalizeSpecialties = (
   }
 
   if (matched.length === 0) {
-    const general = validSet.get("general medicine");
-    return general ? [general] : [availableDepartments[0]];
+    return [availableCategories[0]];
   }
 
   return matched;
@@ -217,15 +213,14 @@ export const generateHealthGuidance = async (
   message: string,
   history: ChatHistoryItem[] = [],
   accountContext?: RoleScopedAccountContext
-): Promise<StructuredHealthReply> => {
-  // Lazily resolve API key only when a chat request arrives (never at import time)
+): Promise<StructuredServiceReply> => {
   const apiKey = getGeminiApiKeyLazy();
 
   const hasAccountIntent = Boolean(accountContext?.hasIntent);
   const emergencyDetected = hasEmergencySignal(message);
-  const activeDepartments = await getActiveDepartmentsFromDb();
+  const activeCategories = await getActiveCategoriesFromDb();
   const systemInstruction = buildSystemInstruction(
-    activeDepartments,
+    activeCategories,
     hasAccountIntent
   );
 
@@ -306,7 +301,6 @@ export const generateHealthGuidance = async (
       } else {
         lastErrorMessage =
           data?.error?.message || `AI service returned status ${response.status}.`;
-        // Fall back to next available Flash model on not-found, quota/rate, or transient server errors
         if (
           response.status !== 404 &&
           response.status !== 429 &&
@@ -338,7 +332,7 @@ export const generateHealthGuidance = async (
   const isEmergency = emergencyDetected || Boolean(parsed.isEmergency);
 
   const defaultUrgentWarning =
-    "URGENT CARE WARNING: The symptoms you described may be a medical emergency. Please seek emergency medical care immediately or call 999 right away.";
+    "SAFETY ALERT: This issue may be hazardous. Turn off the main breaker, water valve, or gas supply if safe to do so, and seek urgent help (call 999 if needed).";
 
   let urgentWarning =
     typeof parsed.urgentWarning === "string" && parsed.urgentWarning.trim()
@@ -347,17 +341,17 @@ export const generateHealthGuidance = async (
         ? defaultUrgentWarning
         : "";
 
-  if (isEmergency && !/urgent|emergency|999|immediately/i.test(urgentWarning)) {
+  if (isEmergency && !/urgent|emergency|999|safety/i.test(urgentWarning)) {
     urgentWarning = `${defaultUrgentWarning} ${urgentWarning}`.trim();
   }
 
   let summary =
     typeof parsed.summary === "string" && parsed.summary.trim()
       ? parsed.summary.trim()
-      : "You shared symptoms that warrant careful monitoring and guidance from a verified specialist.";
+      : "Here is a quick summary and recommended HomeFix service category for your issue.";
 
-  if (isEmergency && !/urgent|emergency|999|immediately/i.test(summary)) {
-    summary = `URGENT: Please seek immediate emergency medical care (call 999). ${summary}`;
+  if (isEmergency && !/urgent|emergency|999|safety/i.test(summary)) {
+    summary = `SAFETY ALERT: Please shut off power/water/gas safely if needed. ${summary}`;
   }
 
   const possibleAreas = hasAccountIntent
@@ -365,8 +359,8 @@ export const generateHealthGuidance = async (
     : normalizeStringArray(
         parsed.possibleAreas,
         [
-          "May relate to a general medical concern that should be evaluated by a physician",
-          "Could be associated with fatigue, hydration, or seasonal factors",
+          "Routine wear and tear or buildup that needs professional inspection",
+          "Loose fitting, clogged component, or wiring issue",
         ],
         4
       );
@@ -376,9 +370,9 @@ export const generateHealthGuidance = async (
     : normalizeStringArray(
         parsed.selfCare,
         [
-          "Rest and avoid strenuous activity until you feel evaluated",
-          "Stay hydrated with water or oral rehydration fluids",
-          "Track when your symptoms started and whether they change",
+          "Clear the surrounding area so the technician has easy access",
+          "Turn off the affected appliance or water valve if leaking",
+          "Take a quick photo of the issue to share with your provider",
         ],
         5
       );
@@ -388,9 +382,9 @@ export const generateHealthGuidance = async (
     : normalizeStringArray(
         parsed.warningSigns,
         [
-          "Symptoms that suddenly worsen or become severe",
-          "Difficulty breathing, chest discomfort, or dizziness",
-          "High persistent fever or confusion",
+          "Burning smell, sparks, or tripping circuit breakers",
+          "Rapidly spreading water leak near electrical outlets",
+          "Unusual loud noises or overheating appliances",
         ],
         5
       );
@@ -398,7 +392,7 @@ export const generateHealthGuidance = async (
   const suggestedSpecialties =
     hasAccountIntent && possibleAreas.length === 0
       ? []
-      : normalizeSpecialties(parsed.suggestedSpecialties, activeDepartments);
+      : normalizeCategories(parsed.suggestedSpecialties, activeCategories);
 
   const isCrossAccountOnly = Boolean(
     accountContext?.intents.includes("cross-account")
@@ -420,6 +414,6 @@ export const generateHealthGuidance = async (
     selfCare,
     warningSigns,
     suggestedSpecialties,
-    disclaimer: FIXED_HEALTH_DISCLAIMER,
+    disclaimer: FIXED_SERVICE_DISCLAIMER,
   };
 };

@@ -91,7 +91,7 @@ export const sendBookingReminders = async (
           sendBookingReminderEmail({
             to: Customer.email,
             recipientName: Customer.name || "Customer",
-            otherPartyName: Provider?.name || "Your Specialist",
+            otherPartyName: Provider?.name || "Your Service Provider",
             date: dateStr,
             slotTime: claimed.slotTime,
             mode,

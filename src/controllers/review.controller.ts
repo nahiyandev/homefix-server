@@ -16,7 +16,7 @@ import { sendError } from "../utils/http-error";
 interface PopulatedName {
   _id: mongoose.Types.ObjectId;
   name: string;
-  department?: string;
+  category?: string;
 }
 
 export const createReview = async (
@@ -61,43 +61,51 @@ export const createReview = async (
   }
 
   try {
-    const Booking = await Booking.findById(BookingId);
+    const booking = await Booking.findById(BookingId);
 
-    if (!Booking) {
+    if (!booking) {
       sendError(res, 404, "Booking not found.");
       return;
     }
 
-    if (String(Booking.Customer) !== String(req.user._id)) {
-      sendError(res, 403, "Forbidden. You can only review your own Bookings.");
+    if (String(booking.Customer) !== String(req.user._id)) {
+      sendError(res, 403, "Forbidden. You can only review your own bookings.");
       return;
     }
 
-    if (Booking.status !== "Completed") {
-      sendError(res, 403, "Forbidden. Reviews can only be submitted after the Booking is Completed.");
+    if (booking.status !== "Completed") {
+      sendError(
+        res,
+        403,
+        "Forbidden. Reviews can only be submitted after the booking is Completed."
+      );
       return;
     }
 
     const existing = await Review.findOne({
       Customer: req.user._id,
-      Booking: Booking._id,
+      Booking: booking._id,
     });
 
     if (existing) {
-      sendError(res, 409, "You have already submitted a review for this Booking.");
+      sendError(
+        res,
+        409,
+        "You have already submitted a review for this booking."
+      );
       return;
     }
 
     const review = await Review.create({
       Customer: req.user._id,
-      Provider: Booking.Provider,
-      Booking: Booking._id,
+      Provider: booking.Provider,
+      Booking: booking._id,
       rating,
       feedback,
-      moderationStatus: "pending",
+      moderationStatus: "approved",
     });
 
-    const stats = await getSingleProviderRatingStats(Booking.Provider);
+    const stats = await getSingleProviderRatingStats(booking.Provider);
 
     res.status(201).json({
       status: "ok",
@@ -136,7 +144,7 @@ export const getProviderReviews = async (
     typeof req.params.id === "string" ? req.params.id.trim() : "";
 
   if (!mongoose.Types.ObjectId.isValid(ProviderId)) {
-    sendError(res, 404, "Specialist not found.");
+    sendError(res, 404, "Provider not found.");
     return;
   }
 
@@ -149,7 +157,7 @@ export const getProviderReviews = async (
     }).select("_id");
 
     if (!Provider) {
-      sendError(res, 404, "Specialist not found.");
+      sendError(res, 404, "Provider not found.");
       return;
     }
 
@@ -177,7 +185,7 @@ export const getProviderReviews = async (
       }),
     });
   } catch {
-    sendError(res, 500, "Failed to load specialist reviews.");
+    sendError(res, 500, "Failed to load provider reviews.");
   }
 };
 
@@ -203,7 +211,7 @@ export const getPublicReviews = async (
         .skip(skip)
         .limit(pageSize)
         .populate("Customer", "name")
-        .populate("Provider", "name department"),
+        .populate("Provider", "name category"),
       Review.countDocuments(APPROVED_REVIEW_FILTER),
     ]);
 
@@ -213,8 +221,8 @@ export const getPublicReviews = async (
       return {
         id: String(item._id),
         CustomerName: CustomerObj?.name || "Verified Customer",
-        ProviderName: ProviderObj?.name || "Verified Specialist",
-        department: ProviderObj?.department || "Specialist Care",
+        ProviderName: ProviderObj?.name || "Verified Provider",
+        category: ProviderObj?.category || "Home Services",
         rating: item.rating,
         feedback: item.feedback,
         createdAt: item.createdAt,
@@ -267,7 +275,7 @@ export const getAdminReviews = async (
         .skip(skip)
         .limit(pageSize)
         .populate("Customer", "name")
-        .populate("Provider", "name department"),
+        .populate("Provider", "name category"),
       Review.countDocuments(filter),
     ]);
 
@@ -280,8 +288,8 @@ export const getAdminReviews = async (
         id: String(item._id),
         Booking: String(item.Booking),
         CustomerName: CustomerObj?.name || "Verified Customer",
-        ProviderName: ProviderObj?.name || "Verified Specialist",
-        department: ProviderObj?.department || "Specialist Care",
+        ProviderName: ProviderObj?.name || "Verified Provider",
+        category: ProviderObj?.category || "Home Services",
         rating: item.rating,
         feedback: item.feedback,
         status: resolvedStatus,
@@ -336,7 +344,7 @@ export const moderateReview = async (
       { returnDocument: "after" }
     )
       .populate("Customer", "name")
-      .populate("Provider", "name department");
+      .populate("Provider", "name category");
 
     if (!review) {
       sendError(res, 404, "Review not found.");
@@ -352,8 +360,8 @@ export const moderateReview = async (
         id: String(review._id),
         Booking: String(review.Booking),
         CustomerName: CustomerObj?.name || "Verified Customer",
-        ProviderName: ProviderObj?.name || "Verified Specialist",
-        department: ProviderObj?.department || "Specialist Care",
+        ProviderName: ProviderObj?.name || "Verified Provider",
+        category: ProviderObj?.category || "Home Services",
         rating: review.rating,
         feedback: review.feedback,
         status: review.moderationStatus,

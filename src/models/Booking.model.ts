@@ -28,10 +28,18 @@ export const PENDING_HOLD_DURATION_MS = 30 * 60 * 1000;
 
 export type ConsultationMode = "Online" | "Offline" | "In-Person";
 
+export interface IBookingServicePackage {
+  packageId?: mongoose.Types.ObjectId;
+  name: string;
+  price: number;
+  includedItems: string[];
+}
+
 export interface IBooking extends Document {
   Customer: mongoose.Types.ObjectId;
   Provider: mongoose.Types.ObjectId;
   slot?: mongoose.Types.ObjectId;
+  servicePackage?: IBookingServicePackage;
   date: Date;
   slotTime: string;
   consultationMode?: ConsultationMode;
@@ -65,6 +73,20 @@ const BookingSchema = new Schema<IBooking>(
     slot: {
       type: Schema.Types.ObjectId,
       ref: "Slot",
+      default: undefined,
+    },
+    servicePackage: {
+      type: {
+        packageId: {
+          type: Schema.Types.ObjectId,
+          ref: "ServicePackage",
+          default: undefined,
+        },
+        name: { type: String, required: true, trim: true },
+        price: { type: Number, required: true, min: 0 },
+        includedItems: { type: [String], default: [] },
+      },
+      _id: false,
       default: undefined,
     },
     date: {
@@ -128,8 +150,8 @@ const BookingSchema = new Schema<IBooking>(
     },
     consultationFee: {
       type: Number,
-      required: [true, "Consultation fee is required"],
-      min: [0, "Consultation fee cannot be negative"],
+      required: [true, "Service fee is required"],
+      min: [0, "Service fee cannot be negative"],
     },
     holdExpiresAt: {
       type: Date,

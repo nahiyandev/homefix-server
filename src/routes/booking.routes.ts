@@ -2,14 +2,13 @@ import { Router } from "express";
 import {
   cancelMyBooking,
   createBooking,
-  createBookingPrescription,
   getBookingById,
   getProviderBookings,
   getMyBookings,
   updateBookingAttendance,
   updateBookingStatus,
-} from "../controllers/Booking.controller";
-import { downloadConsultationNotesPdf } from "../controllers/notes.controller";
+} from "../controllers/booking.controller";
+import { downloadServiceNotesPdf } from "../controllers/notes.controller";
 import { authenticate, requireRole } from "../middleware/auth.middleware";
 
 const BookingRouter = Router();
@@ -61,14 +60,7 @@ BookingRouter.patch(
 BookingRouter.get(
   "/:id/notes-pdf",
   authenticate,
-  downloadConsultationNotesPdf
-);
-
-BookingRouter.post(
-  "/:id/prescription",
-  authenticate,
-  requireRole("operator"),
-  createBookingPrescription
+  downloadServiceNotesPdf
 );
 
 export default BookingRouter;

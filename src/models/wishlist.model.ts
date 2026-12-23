@@ -42,7 +42,7 @@ const wishlistSchema = new Schema<IWishlist>(
   }
 );
 
-// Guarantees each Customer can save a given specialist at most once
+// Guarantees each customer can save a given provider at most once
 wishlistSchema.index({ Customer: 1, Provider: 1 }, { unique: true });
 
 export const Wishlist: Model<IWishlist> =

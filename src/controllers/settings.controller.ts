@@ -308,13 +308,13 @@ export const updateAdminSettings = async (
 
   if (body.partnerCenters !== undefined) {
     if (!Array.isArray(body.partnerCenters)) {
-      sendError(res, 400, "Partner medical centers must be a list of names.");
+      sendError(res, 400, "Partner service centers must be a list of names.");
       return;
     }
     const cleanedPartners: string[] = [];
     for (const item of body.partnerCenters) {
       if (typeof item !== "string") {
-        sendError(res, 400, "Each partner medical center must be a string.");
+        sendError(res, 400, "Each partner service center must be a string.");
         return;
       }
       const trimmed = item.trim();

@@ -80,7 +80,7 @@ const buildEmailLayout = (title: string, bodyHtml: string): string => {
     </tr>
     <tr>
       <td style="padding:16px 24px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b;">
-        HomeFix — Telehealth &amp; Specialist Care Booking Platform
+        HomeFix — Home Service Booking Platform
       </td>
     </tr>
   </table>
@@ -143,13 +143,13 @@ export const sendBookingConfirmedEmail = async (params: {
   const locationRow =
     params.mode === "Online"
       ? params.meetingLink
-        ? `<p style="margin:8px 0;font-size:14px;"><strong>Consultation Link:</strong> <a href="${escapeHtml(params.meetingLink)}" style="color:#0d9488;">${escapeHtml(params.meetingLink)}</a></p>`
+        ? `<p style="margin:8px 0;font-size:14px;"><strong>Session Link:</strong> <a href="${escapeHtml(params.meetingLink)}" style="color:#0d9488;">${escapeHtml(params.meetingLink)}</a></p>`
         : ""
       : `<p style="margin:8px 0;font-size:14px;"><strong>Clinic Address:</strong> ${escapeHtml(params.clinic || "...")}</p>`;
 
   const bodyHtml = `
     <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">Hello ${escapeHtml(params.CustomerName)},</p>
-    <p style="margin:0 0 14px;font-size:14px;line-height:1.6;">Your consultation Booking has been confirmed.</p>
+    <p style="margin:0 0 14px;font-size:14px;line-height:1.6;">Your home service booking has been confirmed.</p>
     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;">
       <p style="margin:4px 0;font-size:14px;"><strong>Provider:</strong> ${escapeHtml(params.ProviderName)}</p>
       <p style="margin:4px 0;font-size:14px;"><strong>Date:</strong> ${escapeHtml(params.date)}</p>
@@ -177,7 +177,7 @@ export const sendPaymentReceiptEmail = async (params: {
 }): Promise<EmailSendResult> => {
   const bodyHtml = `
     <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">Hello ${escapeHtml(params.CustomerName)},</p>
-    <p style="margin:0 0 14px;font-size:14px;line-height:1.6;">We have received your consultation payment.</p>
+    <p style="margin:0 0 14px;font-size:14px;line-height:1.6;">We have received your service booking payment.</p>
     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;">
       <p style="margin:4px 0;font-size:14px;"><strong>Amount Paid:</strong> BDT ${params.amount.toLocaleString()}</p>
       <p style="margin:4px 0;font-size:14px;"><strong>Payment Method:</strong> ${escapeHtml(params.method)}</p>
@@ -200,7 +200,7 @@ export const sendProviderVerifiedEmail = async (params: {
 }): Promise<EmailSendResult> => {
   const bodyHtml = `
     <p style="margin:0 0 12px;font-size:14px;line-height:1.6;">Hello ${escapeHtml(params.ProviderName)},</p>
-    <p style="margin:0 0 14px;font-size:14px;line-height:1.6;">Your HomeFix specialist profile has been verified by our administration team. You are now listed in the public directory and can publish consultation slots.</p>
+    <p style="margin:0 0 14px;font-size:14px;line-height:1.6;">Your HomeFix provider profile has been verified by our administration team. You are now listed in the public directory and can publish time slots and service packages.</p>
   `;
 
   return sendEmail({
@@ -272,7 +272,7 @@ export const sendBookingReminderEmail = async (params: {
 }): Promise<EmailSendResult> => {
   const detailsRow =
     params.mode === "Online" && params.meetingLink
-      ? `<p style="margin:4px 0;font-size:14px;"><strong>Consultation Link:</strong> <a href="${escapeHtml(params.meetingLink)}" style="color:#0d9488;">${escapeHtml(params.meetingLink)}</a></p>`
+      ? `<p style="margin:4px 0;font-size:14px;"><strong>Session Link:</strong> <a href="${escapeHtml(params.meetingLink)}" style="color:#0d9488;">${escapeHtml(params.meetingLink)}</a></p>`
       : params.mode !== "Online"
         ? `<p style="margin:4px 0;font-size:14px;"><strong>Clinic Address:</strong> ${escapeHtml(params.clinic || "...")}</p>`
         : "";

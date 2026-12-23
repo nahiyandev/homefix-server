@@ -4,7 +4,6 @@ import type { Response } from "express";
 import mongoose from "mongoose";
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
 import { Booking } from "../models/Booking.model";
-import { Prescription } from "../models/prescription.model";
 import type { AuthenticatedRequest } from "../types/auth-request";
 import { sendError } from "../utils/http-error";
 
@@ -13,7 +12,8 @@ interface PopulatedPerson {
   name: string;
   email?: string;
   phone?: string;
-  department?: string;
+  category?: string;
+  serviceArea?: string;
   clinic?: string;
   location?: string;
   licenseNumber?: string;
@@ -95,7 +95,7 @@ const formatUtcDate = (date: Date): string =>
     timeZone: "UTC",
   });
 
-export const downloadConsultationNotesPdf = async (
+export const downloadServiceNotesPdf = async (
   req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
@@ -111,19 +111,19 @@ export const downloadConsultationNotesPdf = async (
   }
 
   try {
-    const Booking = await Booking.findById(id)
+    const booking = await Booking.findById(id)
       .populate("Customer", "name email phone")
-      .populate("Provider", "name department clinic location licenseNumber")
+      .populate("Provider", "name category serviceArea clinic location licenseNumber")
       .populate("slot", "mode");
 
-    if (!Booking) {
+    if (!booking) {
       sendError(res, 404, "Booking not found.");
       return;
     }
 
-    const CustomerObj = Booking.Customer as unknown as PopulatedPerson | null;
-    const ProviderObj = Booking.Provider as unknown as PopulatedPerson | null;
-    const slotObj = Booking.slot as unknown as { mode?: string } | null;
+    const CustomerObj = booking.Customer as unknown as PopulatedPerson | null;
+    const ProviderObj = booking.Provider as unknown as PopulatedPerson | null;
+    const slotObj = booking.slot as unknown as { mode?: string } | null;
 
     const userId = String(req.user._id);
     const isAuthorized =
@@ -135,15 +135,11 @@ export const downloadConsultationNotesPdf = async (
       sendError(
         res,
         403,
-        "You do not have permission to download these consultation notes.",
+        "You do not have permission to download these service notes.",
         "FORBIDDEN"
       );
       return;
     }
-
-    const prescription = await Prescription.findOne({
-      Booking: Booking._id,
-    }).sort({ createdAt: -1 });
 
     const pdfDoc = await PDFDocument.create();
     const page = pdfDoc.addPage([595.28, 841.89]); // A4
@@ -194,7 +190,7 @@ export const downloadConsultationNotesPdf = async (
       font: fontBold,
       color: white,
     });
-    page.drawText("CONSULTATION NOTES & PRESCRIPTION", {
+    page.drawText("SERVICE BOOKING SUMMARY & NOTES", {
       x: titleStartX,
       y: height - 60,
       size: 9.5,
@@ -202,7 +198,7 @@ export const downloadConsultationNotesPdf = async (
       color: rgb(0.85, 0.98, 0.96),
     });
 
-    const refCode = `CN-${String(Booking._id).slice(-8).toUpperCase()}`;
+    const refCode = `HF-${String(booking._id).slice(-8).toUpperCase()}`;
     const refText = `Ref: ${refCode}`;
     const refWidth = fontBold.widthOfTextAtSize(refText, 10);
     page.drawText(refText, {
@@ -213,7 +209,7 @@ export const downloadConsultationNotesPdf = async (
       color: white,
     });
 
-    const statusLine = `Status: ${Booking.status} | Attendance: ${Booking.attendance || "Not Marked"}`;
+    const statusLine = `Status: ${booking.status} | Attendance: ${booking.attendance || "Not Marked"}`;
     const statusWidth = fontRegular.widthOfTextAtSize(statusLine, 8.5);
     page.drawText(statusLine, {
       x: width - 42 - statusWidth,
@@ -251,7 +247,7 @@ export const downloadConsultationNotesPdf = async (
     });
 
     // Customer card text
-    page.drawText("Customer DETAILS", {
+    page.drawText("CUSTOMER DETAILS", {
       x: marginX + 12,
       y: cursorY - 20,
       size: 8.5,
@@ -266,7 +262,7 @@ export const downloadConsultationNotesPdf = async (
       color: slate900,
     });
     page.drawText(
-      `Phone: ${displayVal(Booking.contactPhone || CustomerObj?.phone)}`,
+      `Phone: ${displayVal(booking.contactPhone || CustomerObj?.phone)}`,
       {
         x: marginX + 12,
         y: cursorY - 56,
@@ -275,7 +271,7 @@ export const downloadConsultationNotesPdf = async (
         color: slate600,
       }
     );
-    page.drawText(`Date: ${formatUtcDate(Booking.date)}`, {
+    page.drawText(`Date: ${formatUtcDate(booking.date)}`, {
       x: marginX + 12,
       y: cursorY - 72,
       size: 9,
@@ -283,8 +279,8 @@ export const downloadConsultationNotesPdf = async (
       color: slate600,
     });
     const modeLabel =
-      Booking.consultationMode || slotObj?.mode || MISSING;
-    page.drawText(`Time: ${displayVal(Booking.slotTime)} (${modeLabel})`, {
+      booking.consultationMode || slotObj?.mode || MISSING;
+    page.drawText(`Time: ${displayVal(booking.slotTime)} (${modeLabel})`, {
       x: marginX + 12,
       y: cursorY - 88,
       size: 9,
@@ -292,9 +288,9 @@ export const downloadConsultationNotesPdf = async (
       color: slate600,
     });
 
-    // Specialist card text
+    // Provider card text
     const rightX = marginX + colW + colGap + 12;
-    page.drawText("SPECIALIST DETAILS", {
+    page.drawText("SERVICE PROVIDER DETAILS", {
       x: rightX,
       y: cursorY - 20,
       size: 8.5,
@@ -308,24 +304,27 @@ export const downloadConsultationNotesPdf = async (
       font: fontBold,
       color: slate900,
     });
-    page.drawText(`Department: ${displayVal(ProviderObj?.department)}`, {
-      x: rightX,
-      y: cursorY - 56,
-      size: 9,
-      font: fontRegular,
-      color: slate600,
-    });
-    page.drawText(`BMDC Reg No: ${displayVal(ProviderObj?.licenseNumber)}`, {
+    page.drawText(
+      `Service Category: ${displayVal(ProviderObj?.category)}`,
+      {
+        x: rightX,
+        y: cursorY - 56,
+        size: 9,
+        font: fontRegular,
+        color: slate600,
+      }
+    );
+    page.drawText(`License / ID: ${displayVal(ProviderObj?.licenseNumber)}`, {
       x: rightX,
       y: cursorY - 72,
       size: 9,
       font: fontRegular,
       color: slate600,
     });
-    const clinicLoc = [ProviderObj?.clinic, ProviderObj?.location]
+    const areaLoc = [ProviderObj?.serviceArea || ProviderObj?.clinic, ProviderObj?.location]
       .filter(Boolean)
       .join(", ");
-    page.drawText(`Clinic: ${displayVal(clinicLoc)}`, {
+    page.drawText(`Service Area: ${displayVal(areaLoc)}`, {
       x: rightX,
       y: cursorY - 88,
       size: 9,
@@ -335,8 +334,8 @@ export const downloadConsultationNotesPdf = async (
 
     cursorY -= cardH + 24;
 
-    // Consultation Notes / Reason & Medical History
-    page.drawText("CONSULTATION NOTES & CLINICAL CONTEXT", {
+    // Service Notes & Details
+    page.drawText("SERVICE REQUEST & WORK NOTES", {
       x: marginX,
       y: cursorY,
       size: 10,
@@ -352,7 +351,7 @@ export const downloadConsultationNotesPdf = async (
     });
     cursorY -= 16;
 
-    const reasonText = `Reason for Visit: ${displayVal(Booking.reason)}`;
+    const reasonText = `Service Description: ${displayVal(booking.reason)}`;
     for (const line of wrapLines(reasonText, fontRegular, 9.5, contentW)) {
       page.drawText(line, {
         x: marginX,
@@ -364,163 +363,16 @@ export const downloadConsultationNotesPdf = async (
       cursorY -= 14;
     }
 
-    if (Booking.medicalHistory) {
+    if (booking.medicalHistory) {
       cursorY -= 4;
-      const historyText = `Medical History: ${displayVal(Booking.medicalHistory)}`;
-      for (const line of wrapLines(historyText, fontRegular, 9.5, contentW)) {
+      const notesText = `Additional Notes: ${displayVal(booking.medicalHistory)}`;
+      for (const line of wrapLines(notesText, fontRegular, 9.5, contentW)) {
         page.drawText(line, {
           x: marginX,
           y: cursorY,
           size: 9.5,
           font: fontRegular,
           color: slate600,
-        });
-        cursorY -= 14;
-      }
-    }
-
-    cursorY -= 14;
-
-    // Prescription Section
-    page.drawText("DIGITAL PRESCRIPTION", {
-      x: marginX,
-      y: cursorY,
-      size: 10,
-      font: fontBold,
-      color: tealDark,
-    });
-    cursorY -= 8;
-    page.drawLine({
-      start: { x: marginX, y: cursorY },
-      end: { x: width - marginX, y: cursorY },
-      thickness: 0.75,
-      color: slateBorder,
-    });
-    cursorY -= 18;
-
-    if (!prescription || prescription.medicines.length === 0) {
-      page.drawRectangle({
-        x: marginX,
-        y: cursorY - 36,
-        width: contentW,
-        height: 36,
-        color: rgb(0.97, 0.98, 0.99),
-        borderColor: slateBorder,
-        borderWidth: 0.75,
-      });
-      page.drawText("No prescription yet", {
-        x: marginX + 14,
-        y: cursorY - 22,
-        size: 10,
-        font: fontBold,
-        color: slate600,
-      });
-      cursorY -= 54;
-    } else {
-      // Table header
-      const rowH = 24;
-      page.drawRectangle({
-        x: marginX,
-        y: cursorY - rowH,
-        width: contentW,
-        height: rowH,
-        color: tealPrimary,
-      });
-      page.drawText("#", {
-        x: marginX + 10,
-        y: cursorY - 16,
-        size: 9,
-        font: fontBold,
-        color: white,
-      });
-      page.drawText("Medicine", {
-        x: marginX + 36,
-        y: cursorY - 16,
-        size: 9,
-        font: fontBold,
-        color: white,
-      });
-      page.drawText("Dosage", {
-        x: marginX + 275,
-        y: cursorY - 16,
-        size: 9,
-        font: fontBold,
-        color: white,
-      });
-      page.drawText("Duration", {
-        x: marginX + 395,
-        y: cursorY - 16,
-        size: 9,
-        font: fontBold,
-        color: white,
-      });
-      cursorY -= rowH;
-
-      prescription.medicines.forEach((med, idx) => {
-        if (cursorY < 130) return;
-        const fill = idx % 2 === 0 ? white : rgb(0.98, 0.99, 1);
-        page.drawRectangle({
-          x: marginX,
-          y: cursorY - rowH,
-          width: contentW,
-          height: rowH,
-          color: fill,
-          borderColor: slateBorder,
-          borderWidth: 0.5,
-        });
-        page.drawText(String(idx + 1), {
-          x: marginX + 10,
-          y: cursorY - 16,
-          size: 9,
-          font: fontRegular,
-          color: slate600,
-        });
-        page.drawText(displayVal(med.name).slice(0, 42), {
-          x: marginX + 36,
-          y: cursorY - 16,
-          size: 9,
-          font: fontBold,
-          color: slate900,
-        });
-        page.drawText(displayVal(med.dosage).slice(0, 22), {
-          x: marginX + 275,
-          y: cursorY - 16,
-          size: 9,
-          font: fontRegular,
-          color: slate900,
-        });
-        page.drawText(displayVal(med.duration).slice(0, 20), {
-          x: marginX + 395,
-          y: cursorY - 16,
-          size: 9,
-          font: fontRegular,
-          color: slate900,
-        });
-        cursorY -= rowH;
-      });
-
-      cursorY -= 16;
-
-      // Provider Advice
-      page.drawText("Provider'S ADVICE", {
-        x: marginX,
-        y: cursorY,
-        size: 9.5,
-        font: fontBold,
-        color: tealDark,
-      });
-      cursorY -= 14;
-      const adviceLines = prescription.advice
-        ? wrapLines(prescription.advice, fontRegular, 9.5, contentW)
-        : ["No additional clinical advice recorded."];
-      for (const line of adviceLines) {
-        if (cursorY < 90) break;
-        page.drawText(line, {
-          x: marginX,
-          y: cursorY,
-          size: 9.5,
-          font: fontRegular,
-          color: slate900,
         });
         cursorY -= 14;
       }
@@ -541,7 +393,7 @@ export const downloadConsultationNotesPdf = async (
       color: tealPrimary,
     });
     page.drawText(
-      `Generated on ${formatUtcDate(new Date())} by HomeFix Telehealth Platform. Follow your physician's guidance.`,
+      `Generated on ${formatUtcDate(new Date())} by HomeFix Home Service Platform.`,
       {
         x: marginX,
         y: 18,
@@ -559,6 +411,6 @@ export const downloadConsultationNotesPdf = async (
     );
     res.status(200).send(Buffer.from(pdfBytes));
   } catch {
-    sendError(res, 500, "Failed to generate consultation notes PDF.");
+    sendError(res, 500, "Failed to generate service notes PDF.");
   }
 };

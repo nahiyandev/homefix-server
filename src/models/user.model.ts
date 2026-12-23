@@ -12,7 +12,7 @@ export interface PublicUser {
   profileImage?: string;
   phone?: string;
   bio?: string;
-  department?: string;
+  category?: string;
   clinic?: string;
   consultationFee?: number;
   location?: string;
@@ -37,7 +37,7 @@ export interface PublicProvider {
   name: string;
   profileImage?: string;
   bio?: string;
-  department?: string;
+  category?: string;
   clinic?: string;
   consultationFee?: number;
   location?: string;
@@ -58,7 +58,7 @@ export interface IUser extends Document {
   profileImage?: string;
   phone?: string;
   bio?: string;
-  department?: string;
+  category?: string;
   clinic?: string;
   consultationFee?: number;
   location?: string;
@@ -118,7 +118,7 @@ const userSchema = new Schema<IUser>(
       default: undefined,
     },
     // Provider / Operator profile fields (kept undefined for Customers and admins)
-    department: {
+    category: {
       type: String,
       trim: true,
       default: undefined,
@@ -130,7 +130,7 @@ const userSchema = new Schema<IUser>(
     },
     consultationFee: {
       type: Number,
-      min: [0, "Consultation fee cannot be negative"],
+      min: [0, "Service fee cannot be negative"],
       default: undefined,
     },
     location: {
@@ -209,7 +209,7 @@ userSchema.pre("save", async function prepareUserDocument() {
       this.isVerified = false;
     }
   } else {
-    this.department = undefined;
+    this.category = undefined;
     this.clinic = undefined;
     this.consultationFee = undefined;
     this.location = undefined;
@@ -247,7 +247,7 @@ userSchema.methods.toPublicUser = function toPublicUser(): PublicUser {
   if (this.bio) result.bio = this.bio;
 
   if (this.role === "operator") {
-    if (this.department) result.department = this.department;
+    if (this.category) result.category = this.category;
     if (this.clinic) result.clinic = this.clinic;
     if (typeof this.consultationFee === "number") {
       result.consultationFee = this.consultationFee;
@@ -281,7 +281,7 @@ userSchema.methods.toPublicProvider = function toPublicProvider(
 
   if (this.profileImage) result.profileImage = this.profileImage;
   if (this.bio) result.bio = this.bio;
-  if (this.department) result.department = this.department;
+  if (this.category) result.category = this.category;
   if (this.clinic) result.clinic = this.clinic;
   if (typeof this.consultationFee === "number") {
     result.consultationFee = this.consultationFee;

@@ -15,11 +15,11 @@ import {
 } from "../controllers/admin-extra.controller";
 import { getAdminContacts } from "../controllers/contact.controller";
 import {
-  createAdminDepartment,
-  deleteAdminDepartment,
-  getAdminDepartments,
-  updateAdminDepartment,
-} from "../controllers/department.controller";
+  createAdminCategory,
+  deleteAdminCategory,
+  getAdminCategories,
+  updateAdminCategory,
+} from "../controllers/category.controller";
 import {
   deleteReview,
   getAdminReviews,
@@ -49,10 +49,10 @@ adminRouter.get("/reviews", getAdminReviews);
 adminRouter.patch("/reviews/:id", moderateReview);
 adminRouter.delete("/reviews/:id", deleteReview);
 adminRouter.get("/contacts", getAdminContacts);
-adminRouter.get("/departments", getAdminDepartments);
-adminRouter.post("/departments", createAdminDepartment);
-adminRouter.patch("/departments/:id", updateAdminDepartment);
-adminRouter.delete("/departments/:id", deleteAdminDepartment);
+adminRouter.get("/categories", getAdminCategories);
+adminRouter.post("/categories", createAdminCategory);
+adminRouter.patch("/categories/:id", updateAdminCategory);
+adminRouter.delete("/categories/:id", deleteAdminCategory);
 adminRouter.get("/settings", getAdminSettings);
 adminRouter.put("/settings", updateAdminSettings);
 

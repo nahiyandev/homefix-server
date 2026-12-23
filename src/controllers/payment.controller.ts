@@ -159,38 +159,38 @@ const upsertPaidTransaction = async (
 };
 
 export const finalizeSuccessfulPayment = async (
-  Booking: IBooking,
+  booking: IBooking,
   tranId: string,
   amount: number,
   method = "SSLCommerz",
   cardLast4?: string
 ): Promise<void> => {
   // Idempotent: if already Paid, ensure Transaction exists without duplicating
-  if (Booking.paymentStatus === "Paid") {
-    await upsertPaidTransaction(Booking, tranId, amount, method, cardLast4);
+  if (booking.paymentStatus === "Paid") {
+    await upsertPaidTransaction(booking, tranId, amount, method, cardLast4);
     return;
   }
 
-  const resolvedMode = normalizeConsultationMode(Booking.consultationMode);
-  Booking.status = "Confirmed";
-  Booking.paymentStatus = "Paid";
-  Booking.transactionId = Booking.transactionId || tranId;
-  Booking.holdExpiresAt = undefined;
-  Booking.meetingLink = resolveConfirmedMeetingLink(
+  const resolvedMode = normalizeConsultationMode(booking.consultationMode);
+  booking.status = "Confirmed";
+  booking.paymentStatus = "Paid";
+  booking.transactionId = booking.transactionId || tranId;
+  booking.holdExpiresAt = undefined;
+  booking.meetingLink = resolveConfirmedMeetingLink(
     resolvedMode,
-    String(Booking._id),
-    Booking.meetingLink
+    String(booking._id),
+    booking.meetingLink
   );
 
   try {
-    await Booking.save();
+    await booking.save();
   } catch (saveError) {
     if (!isDuplicateKeyError(saveError)) {
       throw saveError;
     }
 
-    // Re-read Booking: if a concurrent callback/IPN/webhook already marked it Paid, treat as success
-    const latest = await Booking.findById(Booking._id);
+    // Re-read booking: if a concurrent callback/IPN/webhook already marked it Paid, treat as success
+    const latest = await Booking.findById(booking._id);
     if (latest && latest.paymentStatus === "Paid") {
       await upsertPaidTransaction(latest, tranId, amount, method, cardLast4);
       return;
@@ -199,30 +199,30 @@ export const finalizeSuccessfulPayment = async (
     throw saveError;
   }
 
-  if (Booking.slot) {
+  if (booking.slot) {
     await Slot.updateOne(
-      { _id: Booking.slot },
+      { _id: booking.slot },
       { $set: { isBooked: true } }
     );
   }
 
-  await upsertPaidTransaction(Booking, tranId, amount, method, cardLast4);
+  await upsertPaidTransaction(booking, tranId, amount, method, cardLast4);
 
-  const effectiveAmount = amount > 0 ? amount : Booking.consultationFee;
-  const dateLabel = Booking.date.toISOString().slice(0, 10);
+  const effectiveAmount = amount > 0 ? amount : booking.consultationFee;
+  const dateLabel = booking.date.toISOString().slice(0, 10);
   const [CustomerDoc, ProviderDoc] = await Promise.all([
-    User.findById(Booking.Customer).select("name email").lean(),
-    User.findById(Booking.Provider).select("name email clinic location").lean(),
+    User.findById(booking.Customer).select("name email").lean(),
+    User.findById(booking.Provider).select("name email clinic location").lean(),
   ]);
   const CustomerName = CustomerDoc?.name || "A Customer";
-  const ProviderName = ProviderDoc?.name || "Specialist";
+  const ProviderName = ProviderDoc?.name || "Service Provider";
 
   await Promise.all([
     createNotification({
-      recipient: Booking.Provider,
+      recipient: booking.Provider,
       type: "payment_received",
-      title: "Consultation Payment Received",
-      message: `${CustomerName} paid BDT ${effectiveAmount.toLocaleString()} for ${dateLabel} at ${Booking.slotTime}.`,
+      title: "Booking Payment Received",
+      message: `${CustomerName} paid BDT ${effectiveAmount.toLocaleString()} for ${dateLabel} at ${booking.slotTime}.`,
       link: "/dashboard/operator/earnings",
     }),
     notifyAdmins({
@@ -238,7 +238,7 @@ export const finalizeSuccessfulPayment = async (
             CustomerName,
             amount: effectiveAmount,
             method,
-            transactionId: Booking.transactionId || tranId,
+            transactionId: booking.transactionId || tranId,
             date: dateLabel,
           }),
           sendBookingConfirmedEmail({
@@ -246,9 +246,9 @@ export const finalizeSuccessfulPayment = async (
             CustomerName,
             ProviderName,
             date: dateLabel,
-            slotTime: Booking.slotTime,
+            slotTime: booking.slotTime,
             mode: resolvedMode,
-            meetingLink: Booking.meetingLink,
+            meetingLink: booking.meetingLink,
             clinic:
               [ProviderDoc?.clinic, ProviderDoc?.location]
                 .filter(Boolean)
@@ -328,39 +328,39 @@ export const initiatePayment = async (
   }
 
   try {
-    const Booking = await Booking.findById(BookingId);
+    const booking = await Booking.findById(BookingId);
 
-    if (!Booking) {
+    if (!booking) {
       sendError(res, 404, "Booking not found.");
       return;
     }
 
-    if (String(Booking.Customer) !== String(req.user._id)) {
+    if (String(booking.Customer) !== String(req.user._id)) {
       sendError(res, 404, "Booking not found.");
       return;
     }
 
-    if (Booking.paymentStatus === "Paid") {
-      sendError(res, 409, "This Booking has already been paid.", "BOOKING_NOT_PAYABLE");
+    if (booking.paymentStatus === "Paid") {
+      sendError(res, 409, "This booking has already been paid.", "BOOKING_NOT_PAYABLE");
       return;
     }
 
     if (
-      Booking.status === "Cancelled" ||
-      Booking.status === "Completed"
+      booking.status === "Cancelled" ||
+      booking.status === "Completed"
     ) {
-      sendError(res, 409, `Cannot pay for a ${Booking.status.toLowerCase()} Booking.`, "BOOKING_NOT_PAYABLE");
+      sendError(res, 409, `Cannot pay for a ${booking.status.toLowerCase()} booking.`, "BOOKING_NOT_PAYABLE");
       return;
     }
 
     // If retrying payment after a failed/cancelled attempt, re-reserve the slot atomically
     if (
-      Booking.slot &&
-      (Booking.paymentStatus === "Failed" ||
-        Booking.paymentStatus === "Cancelled")
+      booking.slot &&
+      (booking.paymentStatus === "Failed" ||
+        booking.paymentStatus === "Cancelled")
     ) {
       const reReserved = await Slot.findOneAndUpdate(
-        { _id: Booking.slot, isBooked: false },
+        { _id: booking.slot, isBooked: false },
         { $set: { isBooked: true } },
         { new: true }
       );
@@ -371,49 +371,51 @@ export const initiatePayment = async (
       }
     }
 
-    const Provider = await User.findById(Booking.Provider).select("name");
+    const Provider = await User.findById(booking.Provider).select("name");
 
     // Stable transactionId across retries and multi-tab attempts while unpaid
     const existingTranId =
-      typeof Booking.transactionId === "string"
-        ? Booking.transactionId.trim()
+      typeof booking.transactionId === "string"
+        ? booking.transactionId.trim()
         : "";
     const tranId =
       existingTranId ||
-      `SC-${String(Booking._id).slice(-8).toUpperCase()}-${Date.now()}`;
+      `HF-${String(booking._id).slice(-8).toUpperCase()}-${Date.now()}`;
 
     const needsReset =
-      Booking.paymentStatus === "Failed" ||
-      Booking.paymentStatus === "Cancelled";
+      booking.paymentStatus === "Failed" ||
+      booking.paymentStatus === "Cancelled";
 
     if (!existingTranId || needsReset) {
-      Booking.transactionId = tranId;
+      booking.transactionId = tranId;
       if (needsReset) {
-        Booking.paymentStatus = "Unpaid";
+        booking.paymentStatus = "Unpaid";
       }
-      await Booking.save();
+      await booking.save();
     }
 
-    const productName = `HomeFix Consultation - ${Provider?.name || "Specialist"}`;
+    const productName = booking.servicePackage?.name
+      ? `HomeFix Package: ${booking.servicePackage.name} - ${Provider?.name || "Provider"}`
+      : `HomeFix Service - ${Provider?.name || "Provider"}`;
 
     let gatewayUrl: string;
     if (rawGateway === "stripe") {
       const stripeSession = await initiateStripeCheckoutSession({
         transactionId: tranId,
-        BookingId: String(Booking._id),
-        amount: Booking.consultationFee,
+        BookingId: String(booking._id),
+        amount: booking.consultationFee,
         productName,
         customerName: req.user.name,
         customerEmail: req.user.email,
       });
       gatewayUrl = stripeSession.gatewayUrl;
-      Booking.stripeSessionId = stripeSession.sessionId;
-      await Booking.save();
+      booking.stripeSessionId = stripeSession.sessionId;
+      await booking.save();
     } else {
       const sslSession = await initiateSslCommerzSession({
         transactionId: tranId,
-        BookingId: String(Booking._id),
-        amount: Booking.consultationFee,
+        BookingId: String(booking._id),
+        amount: booking.consultationFee,
         productName,
         customerName: req.user.name,
         customerEmail: req.user.email,
@@ -725,7 +727,7 @@ export const handleStripeWebhook = async (
       sendError(
         res,
         400,
-        "Paid amount is less than the Booking consultation fee.",
+        "Paid amount is less than the booking fee.",
         "VALIDATION_ERROR"
       );
       return;
@@ -781,37 +783,37 @@ export const finalizeStripePayment = async (
   }
 
   try {
-    const Booking = await Booking.findById(BookingId);
+    const booking = await Booking.findById(BookingId);
 
-    if (!Booking) {
+    if (!booking) {
       sendError(res, 404, "Booking not found.");
       return;
     }
 
-    if (String(Booking.Customer) !== String(req.user._id)) {
+    if (String(booking.Customer) !== String(req.user._id)) {
       sendError(
         res,
         403,
-        "You are not authorized to finalize payment for this Booking.",
+        "You are not authorized to finalize payment for this booking.",
         "FORBIDDEN"
       );
       return;
     }
 
     // Idempotent: already Paid Bookings return immediately without creating duplicates
-    if (Booking.paymentStatus === "Paid") {
+    if (booking.paymentStatus === "Paid") {
       res.status(200).json({
         status: "ok",
         alreadyPaid: true,
         Booking: {
-          id: String(Booking._id),
-          status: Booking.status,
-          paymentStatus: Booking.paymentStatus,
-          ...(Booking.transactionId
-            ? { transactionId: Booking.transactionId }
+          id: String(booking._id),
+          status: booking.status,
+          paymentStatus: booking.paymentStatus,
+          ...(booking.transactionId
+            ? { transactionId: booking.transactionId }
             : {}),
-          ...(Booking.meetingLink
-            ? { meetingLink: Booking.meetingLink }
+          ...(booking.meetingLink
+            ? { meetingLink: booking.meetingLink }
             : {}),
         },
       });
@@ -819,21 +821,21 @@ export const finalizeStripePayment = async (
     }
 
     if (
-      Booking.status === "Cancelled" ||
-      Booking.status === "Completed"
+      booking.status === "Cancelled" ||
+      booking.status === "Completed"
     ) {
       sendError(
         res,
         409,
-        `Cannot finalize payment for a ${Booking.status.toLowerCase()} Booking.`,
+        `Cannot finalize payment for a ${booking.status.toLowerCase()} booking.`,
         "BOOKING_NOT_PAYABLE"
       );
       return;
     }
 
     const sessionId =
-      typeof Booking.stripeSessionId === "string"
-        ? Booking.stripeSessionId.trim()
+      typeof booking.stripeSessionId === "string"
+        ? booking.stripeSessionId.trim()
         : "";
 
     if (!sessionId) {
@@ -867,11 +869,11 @@ export const finalizeStripePayment = async (
       typeof session.metadata?.BookingId === "string"
         ? session.metadata.BookingId.trim()
         : "";
-    if (sessionBookingId && sessionBookingId !== String(Booking._id)) {
+    if (sessionBookingId && sessionBookingId !== String(booking._id)) {
       sendError(
         res,
         409,
-        "Stripe session does not match this Booking.",
+        "Stripe session does not match this booking.",
         "VALIDATION_ERROR"
       );
       return;
@@ -884,15 +886,15 @@ export const finalizeStripePayment = async (
       (typeof session.client_reference_id === "string"
         ? session.client_reference_id.trim()
         : "") ||
-      Booking.transactionId ||
+      booking.transactionId ||
       "";
 
     const paidAmount =
       typeof session.amount_total === "number" && session.amount_total > 0
         ? session.amount_total / 100
-        : Booking.consultationFee;
+        : booking.consultationFee;
 
-    if (paidAmount + 0.01 < Booking.consultationFee) {
+    if (paidAmount + 0.01 < booking.consultationFee) {
       sendError(
         res,
         409,
@@ -905,7 +907,7 @@ export const finalizeStripePayment = async (
     const cardLast4 = await retrieveStripeCardLast4(session.payment_intent);
 
     await finalizeSuccessfulPayment(
-      Booking,
+      booking,
       tranId,
       paidAmount,
       "stripe",
@@ -916,14 +918,14 @@ export const finalizeStripePayment = async (
       status: "ok",
       alreadyPaid: false,
       Booking: {
-        id: String(Booking._id),
-        status: Booking.status,
-        paymentStatus: Booking.paymentStatus,
-        ...(Booking.transactionId
-          ? { transactionId: Booking.transactionId }
+        id: String(booking._id),
+        status: booking.status,
+        paymentStatus: booking.paymentStatus,
+        ...(booking.transactionId
+          ? { transactionId: booking.transactionId }
           : {}),
-        ...(Booking.meetingLink
-          ? { meetingLink: Booking.meetingLink }
+        ...(booking.meetingLink
+          ? { meetingLink: booking.meetingLink }
           : {}),
       },
     });
@@ -1006,30 +1008,30 @@ export const initiateMfsPayment = async (
   }
 
   try {
-    const Booking = await Booking.findById(BookingId);
-    if (!Booking || String(Booking.Customer) !== String(req.user._id)) {
+    const booking = await Booking.findById(BookingId);
+    if (!booking || String(booking.Customer) !== String(req.user._id)) {
       sendError(res, 404, "Booking not found.");
       return;
     }
 
-    if (Booking.paymentStatus === "Paid") {
+    if (booking.paymentStatus === "Paid") {
       sendError(
         res,
         409,
-        "This Booking has already been paid.",
+        "This booking has already been paid.",
         "BOOKING_NOT_PAYABLE"
       );
       return;
     }
 
     if (
-      Booking.status === "Cancelled" ||
-      Booking.status === "Completed"
+      booking.status === "Cancelled" ||
+      booking.status === "Completed"
     ) {
       sendError(
         res,
         409,
-        `Cannot submit payment for a ${Booking.status.toLowerCase()} Booking.`,
+        `Cannot submit payment for a ${booking.status.toLowerCase()} booking.`,
         "BOOKING_NOT_PAYABLE"
       );
       return;
@@ -1041,14 +1043,14 @@ export const initiateMfsPayment = async (
         : gateway === "nagad"
           ? "Nagad"
           : "Rocket";
-    const internalTranId = `MFS-${gateway.toUpperCase()}-${String(Booking._id).slice(-6).toUpperCase()}-${Date.now()}`;
+    const internalTranId = `MFS-${gateway.toUpperCase()}-${String(booking._id).slice(-6).toUpperCase()}-${Date.now()}`;
     const verifiedAt = new Date();
 
     const tx = await Transaction.create({
-      Customer: Booking.Customer,
-      Provider: Booking.Provider,
-      Booking: Booking._id,
-      amount: Booking.consultationFee,
+      Customer: booking.Customer,
+      Provider: booking.Provider,
+      Booking: booking._id,
+      amount: booking.consultationFee,
       method: methodLabel,
       gateway,
       transactionId: internalTranId,
@@ -1059,58 +1061,58 @@ export const initiateMfsPayment = async (
       status: "Paid",
     });
 
-    const resolvedMode = normalizeConsultationMode(Booking.consultationMode);
-    Booking.paymentStatus = "Paid";
-    Booking.transactionId = tx.transactionId;
-    Booking.holdExpiresAt = undefined;
-    if (Booking.status === "Pending") {
-      Booking.status = "Confirmed";
+    const resolvedMode = normalizeConsultationMode(booking.consultationMode);
+    booking.paymentStatus = "Paid";
+    booking.transactionId = tx.transactionId;
+    booking.holdExpiresAt = undefined;
+    if (booking.status === "Pending") {
+      booking.status = "Confirmed";
     }
-    if (Booking.status === "Confirmed") {
-      Booking.meetingLink = resolveConfirmedMeetingLink(
+    if (booking.status === "Confirmed") {
+      booking.meetingLink = resolveConfirmedMeetingLink(
         resolvedMode,
-        String(Booking._id),
-        Booking.meetingLink
+        String(booking._id),
+        booking.meetingLink
       );
     }
-    await Booking.save();
+    await booking.save();
 
-    if (Booking.slot) {
-      await Slot.findByIdAndUpdate(Booking.slot, {
+    if (booking.slot) {
+      await Slot.findByIdAndUpdate(booking.slot, {
         $set: { isBooked: true },
       });
     }
 
-    const ProviderInfo = await User.findById(Booking.Provider)
+    const ProviderInfo = await User.findById(booking.Provider)
       .select("name clinic location")
       .lean();
-    const dateLabel = Booking.date.toISOString().slice(0, 10);
+    const dateLabel = booking.date.toISOString().slice(0, 10);
 
     await Promise.all([
       createNotification({
-        recipient: Booking.Customer,
+        recipient: booking.Customer,
         type: "payment_received",
         title: `${methodLabel} Payment Confirmed`,
-        message: `Your ${methodLabel} payment of BDT ${Booking.consultationFee.toLocaleString()} (TrxID: ${trxId}) has been confirmed and your Booking is now Confirmed.`,
-        link: "/dashboard/Customer/Bookings",
+        message: `Your ${methodLabel} payment of BDT ${booking.consultationFee.toLocaleString()} (TrxID: ${trxId}) has been confirmed and your booking is now Confirmed.`,
+        link: "/dashboard/customer/bookings",
       }),
       createNotification({
-        recipient: Booking.Provider,
+        recipient: booking.Provider,
         type: "payment_received",
         title: `${methodLabel} Payment Received`,
-        message: `${req.user.name} completed ${methodLabel} payment of BDT ${Booking.consultationFee.toLocaleString()} (TrxID: ${trxId}).`,
-        link: "/dashboard/operator/Customers",
+        message: `${req.user.name} completed ${methodLabel} payment of BDT ${booking.consultationFee.toLocaleString()} (TrxID: ${trxId}).`,
+        link: "/dashboard/operator/customers",
       }),
       notifyAdmins({
         type: "payment_received",
         title: `${methodLabel} Payment Completed`,
-        message: `${req.user.name} paid BDT ${Booking.consultationFee.toLocaleString()} via ${methodLabel} (TrxID: ${trxId}, sender: ${senderNumber}).`,
+        message: `${req.user.name} paid BDT ${booking.consultationFee.toLocaleString()} via ${methodLabel} (TrxID: ${trxId}, sender: ${senderNumber}).`,
         link: "/dashboard/admin/transactions",
       }),
       sendPaymentReceiptEmail({
         to: req.user.email,
         CustomerName: req.user.name,
-        amount: Booking.consultationFee,
+        amount: booking.consultationFee,
         method: methodLabel,
         transactionId: trxId,
         date: dateLabel,
@@ -1118,11 +1120,11 @@ export const initiateMfsPayment = async (
       sendBookingConfirmedEmail({
         to: req.user.email,
         CustomerName: req.user.name,
-        ProviderName: ProviderInfo?.name || "Specialist",
+        ProviderName: ProviderInfo?.name || "Service Provider",
         date: dateLabel,
-        slotTime: Booking.slotTime,
+        slotTime: booking.slotTime,
         mode: resolvedMode,
-        meetingLink: Booking.meetingLink,
+        meetingLink: booking.meetingLink,
         clinic:
           [ProviderInfo?.clinic, ProviderInfo?.location]
             .filter(Boolean)
@@ -1134,12 +1136,12 @@ export const initiateMfsPayment = async (
       status: "ok",
       transaction: formatTransactionForClient(tx),
       Booking: {
-        id: String(Booking._id),
-        status: Booking.status,
-        paymentStatus: Booking.paymentStatus,
-        transactionId: Booking.transactionId,
-        ...(Booking.meetingLink
-          ? { meetingLink: Booking.meetingLink }
+        id: String(booking._id),
+        status: booking.status,
+        paymentStatus: booking.paymentStatus,
+        transactionId: booking.transactionId,
+        ...(booking.meetingLink
+          ? { meetingLink: booking.meetingLink }
           : {}),
       },
     });
@@ -1243,12 +1245,12 @@ export const verifyMfsPayment = async (
       return;
     }
 
-    const Booking = tx.Booking
+    const booking = tx.Booking
       ? await Booking.findById(tx.Booking)
       : null;
 
-    if (!Booking) {
-      sendError(res, 404, "Associated Booking not found.");
+    if (!booking) {
+      sendError(res, 404, "Associated booking not found.");
       return;
     }
 
@@ -1259,7 +1261,7 @@ export const verifyMfsPayment = async (
         : resolvedGateway === "nagad"
           ? "Nagad"
           : "Rocket";
-    const dateLabel = Booking.date.toISOString().slice(0, 10);
+    const dateLabel = booking.date.toISOString().slice(0, 10);
 
     if (action === "approve") {
       tx.status = "Paid";
@@ -1269,38 +1271,38 @@ export const verifyMfsPayment = async (
       tx.mfsRejectReason = undefined;
       await tx.save();
 
-      Booking.paymentStatus = "Paid";
-      if (Booking.status === "Pending") {
-        Booking.status = "Confirmed";
+      booking.paymentStatus = "Paid";
+      if (booking.status === "Pending") {
+        booking.status = "Confirmed";
       }
-      Booking.transactionId = tx.mfsTransactionId || tx.transactionId;
-      await Booking.save();
+      booking.transactionId = tx.mfsTransactionId || tx.transactionId;
+      await booking.save();
 
-      if (Booking.slot) {
+      if (booking.slot) {
         await Slot.updateOne(
-          { _id: Booking.slot },
+          { _id: booking.slot },
           { $set: { isBooked: true } }
         );
       }
 
       const notifications: Array<Promise<void>> = [
         createNotification({
-          recipient: Booking.Customer,
+          recipient: booking.Customer,
           type: "payment_received",
           title: `${methodLabel} Payment Verified`,
-          message: `Your ${methodLabel} payment (TrxID: ${tx.mfsTransactionId}) has been verified and your Booking on ${dateLabel} is now confirmed.`,
-          link: "/dashboard/Customer/Bookings",
+          message: `Your ${methodLabel} payment (TrxID: ${tx.mfsTransactionId}) has been verified and your booking on ${dateLabel} is now confirmed.`,
+          link: "/dashboard/customer/bookings",
         }),
       ];
 
-      if (String(req.user._id) !== String(Booking.Provider)) {
+      if (String(req.user._id) !== String(booking.Provider)) {
         notifications.push(
           createNotification({
-            recipient: Booking.Provider,
+            recipient: booking.Provider,
             type: "payment_received",
             title: `${methodLabel} Payment Confirmed`,
-            message: `${methodLabel} payment (BDT ${tx.amount.toLocaleString()}) for ${dateLabel} at ${Booking.slotTime} has been verified.`,
-            link: "/dashboard/operator/Customers",
+            message: `${methodLabel} payment (BDT ${tx.amount.toLocaleString()}) for ${dateLabel} at ${booking.slotTime} has been verified.`,
+            link: "/dashboard/operator/customers",
           })
         );
       }
@@ -1314,20 +1316,20 @@ export const verifyMfsPayment = async (
       tx.mfsRejectReason = reason;
       await tx.save();
 
-      // Keep Booking Unpaid and extend hold window so Customer can submit a corrected TrxID
-      if (Booking.status === "Pending" && Booking.paymentStatus !== "Paid") {
-        Booking.holdExpiresAt = new Date(
+      // Keep booking Unpaid and extend hold window so Customer can submit a corrected TrxID
+      if (booking.status === "Pending" && booking.paymentStatus !== "Paid") {
+        booking.holdExpiresAt = new Date(
           now.getTime() + PENDING_HOLD_DURATION_MS
         );
-        await Booking.save();
+        await booking.save();
       }
 
       await createNotification({
-        recipient: Booking.Customer,
+        recipient: booking.Customer,
         type: "Booking_updated",
         title: `${methodLabel} Payment Rejected`,
         message: `Your ${methodLabel} payment (TrxID: ${tx.mfsTransactionId}) was not verified: ${reason}. Please submit a valid TrxID.`,
-        link: "/dashboard/Customer/Bookings",
+        link: "/dashboard/customer/bookings",
       });
     }
 
@@ -1335,9 +1337,9 @@ export const verifyMfsPayment = async (
       status: "ok",
       transaction: formatTransactionForClient(tx),
       Booking: {
-        id: String(Booking._id),
-        status: Booking.status,
-        paymentStatus: Booking.paymentStatus,
+        id: String(booking._id),
+        status: booking.status,
+        paymentStatus: booking.paymentStatus,
       },
     });
   } catch {

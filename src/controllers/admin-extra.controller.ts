@@ -32,13 +32,13 @@ export const exportAdminCsv = async (
 
   if (
     rawType !== "transactions" &&
-    rawType !== "Bookings" &&
+    rawType !== "bookings" &&
     rawType !== "users"
   ) {
     sendError(
       res,
       400,
-      "Export type must be 'transactions', 'Bookings', or 'users'.",
+      "Export type must be 'transactions', 'bookings', or 'users'.",
       "VALIDATION_ERROR"
     );
     return;
@@ -84,18 +84,18 @@ export const exportAdminCsv = async (
         ],
         rows
       );
-    } else if (rawType === "Bookings") {
+    } else if (rawType === "bookings") {
       const Bookings = await Booking.find({})
         .sort({ createdAt: -1 })
         .populate("Customer", "name email")
-        .populate("Provider", "name department")
+        .populate("Provider", "name category")
         .lean();
 
       const rows = Bookings.map((appt) => {
         const Customer = appt.Customer as unknown as { name?: string } | null;
         const Provider = appt.Provider as unknown as {
           name?: string;
-          department?: string;
+          category?: string;
         } | null;
         return [
           new Date(appt.date).toISOString().slice(0, 10),
@@ -103,7 +103,7 @@ export const exportAdminCsv = async (
           normalizeConsultationMode(appt.consultationMode),
           Customer?.name || "",
           Provider?.name || "",
-          Provider?.department || "",
+          Provider?.category || "",
           appt.consultationFee,
           appt.status,
           appt.attendance || "Not Marked",
@@ -118,7 +118,7 @@ export const exportAdminCsv = async (
           "Mode",
           "Customer",
           "Provider",
-          "Department",
+          "Service Category",
           "Fee (BDT)",
           "Status",
           "Attendance",
@@ -136,7 +136,7 @@ export const exportAdminCsv = async (
         u.name,
         u.email,
         u.role,
-        u.department || "",
+        u.category || "",
         u.phone || "",
         u.role === "operator" ? (u.isVerified ? "Verified" : "Pending") : "",
         u.isSuspended ? "Suspended" : "Active",
@@ -148,7 +148,7 @@ export const exportAdminCsv = async (
           "Name",
           "Email",
           "Role",
-          "Department",
+          "Service Category",
           "Phone",
           "Verification",
           "Account Status",
@@ -183,7 +183,7 @@ export const getAdminProviderPerformance = async (
       role: "operator",
       isSuspended: { $ne: true },
     })
-      .select("name email department clinic profileImage isVerified consultationFee")
+      .select("name email category clinic profileImage isVerified consultationFee")
       .lean();
 
     const ProviderIds = Providers.map((d) => d._id as mongoose.Types.ObjectId);
@@ -262,7 +262,7 @@ export const getAdminProviderPerformance = async (
         id,
         name: doc.name,
         email: doc.email,
-        ...(doc.department ? { department: doc.department } : {}),
+        ...(doc.category ? { category: doc.category } : {}),
         ...(doc.clinic ? { clinic: doc.clinic } : {}),
         ...(doc.profileImage ? { profileImage: doc.profileImage } : {}),
         isVerified: Boolean(doc.isVerified),

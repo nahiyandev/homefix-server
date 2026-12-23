@@ -1,5 +1,5 @@
 import type { Response } from "express";
-import { Department } from "../models/department.model";
+import { Category } from "../models/category.model";
 import type { AuthenticatedRequest } from "../types/auth-request";
 import { validateAllowedBody } from "../utils/field-guard";
 import { sendError } from "../utils/http-error";
@@ -17,7 +17,7 @@ const BASE_PROFILE_ALLOWED_FIELDS = [
 
 const OPERATOR_PROFILE_ALLOWED_FIELDS = [
   ...BASE_PROFILE_ALLOWED_FIELDS,
-  "department",
+  "category",
   "clinic",
   "location",
   "licenseNumber",
@@ -111,33 +111,33 @@ export const updateProfile = async (
   }
 
   if (user.role === "operator") {
-    if (body.department !== undefined) {
-      if (typeof body.department !== "string") {
-        sendError(res, 400, "Department must be a string.");
+    if (body.category !== undefined) {
+      if (typeof body.category !== "string") {
+        sendError(res, 400, "Service category must be a string.");
         return;
       }
-      const trimmedDept = body.department.trim();
-      if (!trimmedDept) {
-        user.department = undefined;
+      const trimmedCat = body.category.trim();
+      if (!trimmedCat) {
+        user.category = undefined;
       } else {
-        const managedDept = await Department.findOne({
-          name: new RegExp(`^${escapeRegex(trimmedDept)}$`, "i"),
+        const managedCat = await Category.findOne({
+          name: new RegExp(`^${escapeRegex(trimmedCat)}$`, "i"),
         });
-        if (!managedDept) {
+        if (!managedCat) {
           sendError(
             res,
             400,
-            "Please select one of the managed HomeFix departments."
+            "Please select one of the managed HomeFix service categories."
           );
           return;
         }
-        user.department = managedDept.name;
+        user.category = managedCat.name;
       }
     }
 
     if (body.clinic !== undefined) {
       if (typeof body.clinic !== "string") {
-        sendError(res, 400, "Clinic must be a string.");
+        sendError(res, 400, "Service area must be a string.");
         return;
       }
       user.clinic = body.clinic.trim() || undefined;
@@ -162,7 +162,7 @@ export const updateProfile = async (
     if (body.consultationFee !== undefined && body.consultationFee !== "") {
       const fee = Number(body.consultationFee);
       if (!Number.isFinite(fee) || fee <= 0) {
-        sendError(res, 400, "Consultation fee must be a positive number.");
+        sendError(res, 400, "Service fee must be a positive number.");
         return;
       }
       user.consultationFee = fee;

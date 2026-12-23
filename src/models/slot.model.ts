@@ -37,7 +37,7 @@ const slotSchema = new Schema<ISlot>(
     },
     fee: {
       type: Number,
-      required: [true, "Consultation fee is required"],
+      required: [true, "Service fee is required"],
       min: [1, "Fee must be a positive number"],
     },
     mode: {

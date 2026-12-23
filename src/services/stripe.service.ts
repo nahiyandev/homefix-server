@@ -47,7 +47,7 @@ export const initiateStripeCheckoutSession = async (
   const unitAmount = Math.round(params.amount * 100);
 
   if (!Number.isFinite(unitAmount) || unitAmount <= 0) {
-    throw new Error("Invalid consultation amount for Stripe Checkout.");
+    throw new Error("Invalid booking amount for Stripe Checkout.");
   }
 
   const session = await stripe.checkout.sessions.create({
@@ -61,7 +61,7 @@ export const initiateStripeCheckoutSession = async (
           unit_amount: unitAmount,
           product_data: {
             name: params.productName,
-            description: `Consultation booking for ${params.customerName}`,
+            description: `Home service booking for ${params.customerName}`,
           },
         },
         quantity: 1,

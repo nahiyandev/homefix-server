@@ -83,7 +83,7 @@ const validateSlotPayload = (
 
   const fee = Number(body.fee);
   if (!Number.isFinite(fee) || fee <= 0) {
-    return { valid: false, error: "Consultation fee must be a positive number." };
+    return { valid: false, error: "Service fee must be a positive number." };
   }
 
   const rawMode =

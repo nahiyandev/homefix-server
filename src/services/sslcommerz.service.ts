@@ -52,7 +52,7 @@ export const initiateSslCommerzSession = async (
     ipn_url: `${env.serverUrl}/api/payments/ipn`,
     shipping_method: "NO",
     product_name: params.productName,
-    product_category: "Healthcare",
+    product_category: "Home Services",
     product_profile: "non-physical-goods",
     cus_name: params.customerName,
     cus_email: params.customerEmail,

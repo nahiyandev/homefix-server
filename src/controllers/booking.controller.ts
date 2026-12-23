@@ -3,8 +3,9 @@ import mongoose from "mongoose";
 import {
   Booking,
   PENDING_HOLD_DURATION_MS,
+  type IBookingServicePackage,
 } from "../models/Booking.model";
-import { Prescription, type IPrescription } from "../models/prescription.model";
+import { ServicePackage } from "../models/package.model";
 import { Review } from "../models/review.model";
 import { Slot } from "../models/slot.model";
 import { Transaction } from "../models/transaction.model";
@@ -31,14 +32,14 @@ import {
 import { sendError } from "../utils/http-error";
 
 const Provider_PUBLIC_SELECT =
-  "name department clinic consultationFee location profileImage isVerified";
+  "name category clinic consultationFee location profileImage isVerified";
 
 const Customer_PUBLIC_SELECT = "name phone profileImage";
 
 interface PopulatedProvider {
   _id: mongoose.Types.ObjectId;
   name: string;
-  department?: string;
+  category?: string;
   clinic?: string;
   consultationFee?: number;
   location?: string;
@@ -108,25 +109,22 @@ const resolveSlotId = (
   return String(slot);
 };
 
-const formatPrescription = (rx: IPrescription) => ({
-  id: String(rx._id),
-  Booking: String(rx.Booking),
-  Provider: String(rx.Provider),
-  Customer: String(rx.Customer),
-  medicines: rx.medicines.map((m) => ({
-    name: m.name,
-    dosage: m.dosage,
-    duration: m.duration,
-  })),
-  ...(rx.advice ? { advice: rx.advice } : {}),
-  createdAt: rx.createdAt,
-});
+const formatServicePackage = (pkg?: IBookingServicePackage) =>
+  pkg
+    ? {
+        ...(pkg.packageId ? { packageId: String(pkg.packageId) } : {}),
+        name: pkg.name,
+        price: pkg.price,
+        includedItems: Array.isArray(pkg.includedItems) ? pkg.includedItems : [],
+      }
+    : undefined;
 
 const formatBooking = (doc: {
   _id: mongoose.Types.ObjectId;
   Customer: mongoose.Types.ObjectId;
   Provider: PopulatedProvider | mongoose.Types.ObjectId | null;
   slot?: PopulatedSlot | mongoose.Types.ObjectId | null;
+  servicePackage?: IBookingServicePackage;
   date: Date;
   slotTime: string;
   consultationMode?: "In-Person" | "Offline" | "Online";
@@ -147,7 +145,7 @@ const formatBooking = (doc: {
       ? {
           id: String(doc.Provider._id),
           name: doc.Provider.name,
-          ...(doc.Provider.department ? { department: doc.Provider.department } : {}),
+          ...(doc.Provider.category ? { category: doc.Provider.category } : {}),
           ...(doc.Provider.clinic ? { clinic: doc.Provider.clinic } : {}),
           ...(typeof doc.Provider.consultationFee === "number"
             ? { consultationFee: doc.Provider.consultationFee }
@@ -162,12 +160,14 @@ const formatBooking = (doc: {
 
   const slotId = resolveSlotId(doc.slot);
   const consultationMode = resolveSlotMode(doc.consultationMode, doc.slot);
+  const servicePackage = formatServicePackage(doc.servicePackage);
 
   return {
     id: String(doc._id),
     Customer: String(doc.Customer),
     Provider: populatedProvider,
     ...(slotId ? { slot: slotId } : {}),
+    ...(servicePackage ? { servicePackage } : {}),
     date: doc.date,
     slotTime: doc.slotTime,
     ...(consultationMode ? { consultationMode } : {}),
@@ -191,6 +191,7 @@ const formatProviderBooking = (
     Customer: PopulatedCustomer | mongoose.Types.ObjectId | null;
     Provider: mongoose.Types.ObjectId;
     slot?: PopulatedSlot | mongoose.Types.ObjectId | null;
+    servicePackage?: IBookingServicePackage;
     date: Date;
     slotTime: string;
     consultationMode?: "In-Person" | "Offline" | "Online";
@@ -205,8 +206,7 @@ const formatProviderBooking = (
     consultationFee: number;
     holdExpiresAt?: Date;
     createdAt: Date;
-  },
-  prescription?: IPrescription | null
+  }
 ) => {
   const populatedCustomer =
     doc.Customer && typeof doc.Customer === "object" && "name" in doc.Customer
@@ -221,11 +221,13 @@ const formatProviderBooking = (
       : null;
 
   const consultationMode = resolveSlotMode(doc.consultationMode, doc.slot);
+  const servicePackage = formatServicePackage(doc.servicePackage);
 
   return {
     id: String(doc._id),
     Provider: String(doc.Provider),
     Customer: populatedCustomer,
+    ...(servicePackage ? { servicePackage } : {}),
     date: doc.date,
     slotTime: doc.slotTime,
     ...(consultationMode ? { consultationMode } : {}),
@@ -239,7 +241,6 @@ const formatProviderBooking = (
     ...(doc.transactionId ? { transactionId: doc.transactionId } : {}),
     consultationFee: doc.consultationFee,
     ...(doc.holdExpiresAt ? { holdExpiresAt: doc.holdExpiresAt } : {}),
-    prescription: prescription ? formatPrescription(prescription) : null,
     createdAt: doc.createdAt,
   };
 };
@@ -395,54 +396,54 @@ export const cancelMyBooking = async (
   }
 
   try {
-    const Booking = await Booking.findById(id);
+    const booking = await Booking.findById(id);
 
-    if (!Booking) {
+    if (!booking) {
       sendError(res, 404, "Booking not found.");
       return;
     }
 
-    if (String(Booking.Customer) !== String(req.user._id)) {
+    if (String(booking.Customer) !== String(req.user._id)) {
       sendError(res, 404, "Booking not found.");
       return;
     }
 
     if (
-      Booking.status !== "Pending" &&
-      Booking.status !== "Confirmed"
+      booking.status !== "Pending" &&
+      booking.status !== "Confirmed"
     ) {
-      sendError(res, 400, `Cannot cancel an Booking that is already ${Booking.status}.`);
+      sendError(res, 400, `Cannot cancel a booking that is already ${booking.status}.`);
       return;
     }
 
-    Booking.status = "Cancelled";
-    await Booking.save();
+    booking.status = "Cancelled";
+    await booking.save();
 
-    if (Booking.slot) {
+    if (booking.slot) {
       await Slot.updateOne(
-        { _id: Booking.slot },
+        { _id: booking.slot },
         { $set: { isBooked: false } }
       );
       emitSlotUpdate({
-        ProviderId: String(Booking.Provider),
-        slotId: String(Booking.slot),
+        ProviderId: String(booking.Provider),
+        slotId: String(booking.slot),
         action: "released",
         isBooked: false,
-        date: Booking.date.toISOString().slice(0, 10),
+        date: booking.date.toISOString().slice(0, 10),
       });
     }
 
-    const ProviderForEmail = await User.findById(Booking.Provider)
+    const ProviderForEmail = await User.findById(booking.Provider)
       .select("name email")
       .lean();
-    const cancelDate = Booking.date.toISOString().slice(0, 10);
+    const cancelDate = booking.date.toISOString().slice(0, 10);
     await Promise.all([
       sendBookingCancelledEmail({
         to: req.user.email,
         recipientName: req.user.name,
-        otherPartyName: ProviderForEmail?.name || "Specialist",
+        otherPartyName: ProviderForEmail?.name || "Service Provider",
         date: cancelDate,
-        slotTime: Booking.slotTime,
+        slotTime: booking.slotTime,
       }),
       ...(ProviderForEmail?.email
         ? [
@@ -451,19 +452,19 @@ export const cancelMyBooking = async (
               recipientName: ProviderForEmail.name || "Provider",
               otherPartyName: req.user.name,
               date: cancelDate,
-              slotTime: Booking.slotTime,
+              slotTime: booking.slotTime,
             }),
           ]
         : []),
     ]);
 
-    await Booking.populate("Provider", Provider_PUBLIC_SELECT);
-    await Booking.populate("slot", "mode");
+    await booking.populate("Provider", Provider_PUBLIC_SELECT);
+    await booking.populate("slot", "mode");
 
     res.status(200).json({
       status: "ok",
       Booking: formatBooking(
-        Booking as unknown as Parameters<typeof formatBooking>[0]
+        booking as unknown as Parameters<typeof formatBooking>[0]
       ),
     });
   } catch {
@@ -535,28 +536,11 @@ export const getProviderBookings = async (
       Booking.countDocuments(filter),
     ]);
 
-    const BookingIds = Bookings.map((a) => a._id);
-    const prescriptions =
-      BookingIds.length > 0
-        ? await Prescription.find({
-            Booking: { $in: BookingIds },
-          }).sort({ createdAt: -1 })
-        : [];
-
-    const prescriptionMap = new Map<string, IPrescription>();
-    for (const rx of prescriptions) {
-      const key = String(rx.Booking);
-      if (!prescriptionMap.has(key)) {
-        prescriptionMap.set(key, rx);
-      }
-    }
-
     res.status(200).json(
       buildPaginatedResponse(
         Bookings.map((item) =>
           formatProviderBooking(
-            item as unknown as Parameters<typeof formatProviderBooking>[0],
-            prescriptionMap.get(String(item._id)) ?? null
+            item as unknown as Parameters<typeof formatProviderBooking>[0]
           )
         ),
         page,
@@ -652,29 +636,29 @@ export const updateBookingStatus = async (
   }
 
   try {
-    const Booking = await Booking.findById(id).populate("slot", "mode");
+    const booking = await Booking.findById(id).populate("slot", "mode");
 
-    if (!Booking) {
+    if (!booking) {
       sendError(res, 404, "Booking not found.");
       return;
     }
 
     if (
       req.user.role !== "admin" &&
-      String(Booking.Provider) !== String(req.user._id)
+      String(booking.Provider) !== String(req.user._id)
     ) {
       sendError(res, 404, "Booking not found.");
       return;
     }
 
-    if (Booking.status === "Cancelled") {
-      sendError(res, 400, "Cancelled Bookings cannot be updated.");
+    if (booking.status === "Cancelled") {
+      sendError(res, 400, "Cancelled bookings cannot be updated.");
       return;
     }
 
     const effectiveMode = resolveSlotMode(
-      Booking.consultationMode,
-      Booking.slot as unknown as PopulatedSlot | mongoose.Types.ObjectId | null
+      booking.consultationMode,
+      booking.slot as unknown as PopulatedSlot | mongoose.Types.ObjectId | null
     );
 
     if (hasMeetingLinkField && validatedMeetingLink) {
@@ -682,23 +666,23 @@ export const updateBookingStatus = async (
         sendError(
           res,
           400,
-          "Meeting links can only be added to Online consultations."
+          "Meeting links can only be added to Online sessions."
         );
         return;
       }
-      Booking.meetingLink = validatedMeetingLink;
+      booking.meetingLink = validatedMeetingLink;
     } else if (hasMeetingLinkField && validatedMeetingLink === "") {
-      Booking.meetingLink = undefined;
+      booking.meetingLink = undefined;
     }
 
-    const previousStatus = Booking.status;
+    const previousStatus = booking.status;
     if (parsedNextStatus && parsedNextStatus !== previousStatus) {
       if (parsedNextStatus === "Cancelled") {
         if (previousStatus === "Completed") {
           sendError(
             res,
             400,
-            "Completed Bookings cannot be cancelled."
+            "Completed bookings cannot be cancelled."
           );
           return;
         }
@@ -718,7 +702,7 @@ export const updateBookingStatus = async (
         }
         if (
           parsedNextStatus === "Confirmed" &&
-          Booking.paymentStatus !== "Paid"
+          booking.paymentStatus !== "Paid"
         ) {
           sendError(
             res,
@@ -728,44 +712,44 @@ export const updateBookingStatus = async (
           return;
         }
       }
-      Booking.status = parsedNextStatus;
+      booking.status = parsedNextStatus;
       if (parsedNextStatus === "Confirmed") {
-        Booking.meetingLink = resolveConfirmedMeetingLink(
+        booking.meetingLink = resolveConfirmedMeetingLink(
           effectiveMode,
-          String(Booking._id),
-          Booking.meetingLink
+          String(booking._id),
+          booking.meetingLink
         );
       }
     }
 
-    const CustomerRecipientId = Booking.Customer;
-    await Booking.save();
+    const CustomerRecipientId = booking.Customer;
+    await booking.save();
 
-    if (parsedNextStatus === "Cancelled" && Booking.slot) {
+    if (parsedNextStatus === "Cancelled" && booking.slot) {
       const slotIdToRelease =
-        typeof Booking.slot === "object" && "_id" in Booking.slot
-          ? Booking.slot._id
-          : Booking.slot;
+        typeof booking.slot === "object" && "_id" in booking.slot
+          ? booking.slot._id
+          : booking.slot;
       await Slot.updateOne(
         { _id: slotIdToRelease },
         { $set: { isBooked: false } }
       );
       emitSlotUpdate({
-        ProviderId: String(Booking.Provider),
+        ProviderId: String(booking.Provider),
         slotId: String(slotIdToRelease),
         action: "released",
         isBooked: false,
-        date: Booking.date.toISOString().slice(0, 10),
+        date: booking.date.toISOString().slice(0, 10),
       });
     }
 
-    await Booking.populate("Customer", Customer_PUBLIC_SELECT);
+    await booking.populate("Customer", Customer_PUBLIC_SELECT);
 
-    const dateLabel = Booking.date.toISOString().slice(0, 10);
+    const dateLabel = booking.date.toISOString().slice(0, 10);
     if (parsedNextStatus && parsedNextStatus !== previousStatus) {
       const [CustomerEmailDoc, ProviderEmailDoc] = await Promise.all([
         User.findById(CustomerRecipientId).select("name email").lean(),
-        User.findById(Booking.Provider)
+        User.findById(booking.Provider)
           .select("name email clinic location")
           .lean(),
       ]);
@@ -776,9 +760,9 @@ export const updateBookingStatus = async (
           CustomerName: CustomerEmailDoc.name || "Customer",
           ProviderName: ProviderEmailDoc?.name || req.user.name,
           date: dateLabel,
-          slotTime: Booking.slotTime,
+          slotTime: booking.slotTime,
           mode: effectiveMode || "Offline",
-          meetingLink: Booking.meetingLink,
+          meetingLink: booking.meetingLink,
           clinic:
             [ProviderEmailDoc?.clinic, ProviderEmailDoc?.location]
               .filter(Boolean)
@@ -793,7 +777,7 @@ export const updateBookingStatus = async (
                   recipientName: CustomerEmailDoc.name || "Customer",
                   otherPartyName: ProviderEmailDoc?.name || req.user.name,
                   date: dateLabel,
-                  slotTime: Booking.slotTime,
+                  slotTime: booking.slotTime,
                 }),
               ]
             : []),
@@ -804,7 +788,7 @@ export const updateBookingStatus = async (
                   recipientName: ProviderEmailDoc.name || "Provider",
                   otherPartyName: CustomerEmailDoc?.name || "Customer",
                   date: dateLabel,
-                  slotTime: Booking.slotTime,
+                  slotTime: booking.slotTime,
                 }),
               ]
             : []),
@@ -814,45 +798,40 @@ export const updateBookingStatus = async (
         parsedNextStatus === "Confirmed"
           ? "Booking Confirmed"
           : parsedNextStatus === "In-Progress"
-            ? "Consultation Started"
+            ? "Service Started"
             : parsedNextStatus === "Completed"
               ? "Booking Completed"
               : "Booking Cancelled";
       const notifMessage =
         parsedNextStatus === "Confirmed"
-          ? `Dr. ${req.user.name} confirmed your Booking on ${dateLabel} at ${Booking.slotTime}.`
+          ? `${req.user.name} confirmed your booking on ${dateLabel} at ${booking.slotTime}.`
           : parsedNextStatus === "In-Progress"
-            ? `Dr. ${req.user.name} has started your consultation for ${dateLabel} at ${Booking.slotTime}.`
+            ? `${req.user.name} has started your service on ${dateLabel} at ${booking.slotTime}.`
             : parsedNextStatus === "Completed"
-              ? `Dr. ${req.user.name} marked your consultation on ${dateLabel} as completed.`
-              : `Dr. ${req.user.name} cancelled your Booking on ${dateLabel} at ${Booking.slotTime}.`;
+              ? `${req.user.name} marked your service on ${dateLabel} as completed.`
+              : `${req.user.name} cancelled your booking on ${dateLabel} at ${booking.slotTime}.`;
 
       await createNotification({
         recipient: CustomerRecipientId,
         type: "Booking_updated",
         title: notifTitle,
         message: notifMessage,
-        link: "/dashboard/Customer/Bookings",
+        link: "/dashboard/customer/bookings",
       });
     } else if (hasMeetingLinkField && validatedMeetingLink) {
       await createNotification({
         recipient: CustomerRecipientId,
         type: "Booking_updated",
-        title: "Google Meet Link Shared",
-        message: `Dr. ${req.user.name} added the video consultation link for ${dateLabel} at ${Booking.slotTime}.`,
-        link: "/dashboard/Customer/Bookings",
+        title: "Meeting Link Shared",
+        message: `${req.user.name} added the video link for ${dateLabel} at ${booking.slotTime}.`,
+        link: "/dashboard/customer/bookings",
       });
     }
-
-    const existingRx = await Prescription.findOne({
-      Booking: Booking._id,
-    }).sort({ createdAt: -1 });
 
     res.status(200).json({
       status: "ok",
       Booking: formatProviderBooking(
-        Booking as unknown as Parameters<typeof formatProviderBooking>[0],
-        existingRx
+        booking as unknown as Parameters<typeof formatProviderBooking>[0]
       ),
     });
   } catch {
@@ -897,132 +876,34 @@ export const updateBookingAttendance = async (
   }
 
   try {
-    const Booking = await Booking.findById(id).populate("slot", "mode");
+    const booking = await Booking.findById(id).populate("slot", "mode");
 
-    if (!Booking) {
+    if (!booking) {
       sendError(res, 404, "Booking not found.");
       return;
     }
 
-    if (String(Booking.Provider) !== String(req.user._id)) {
+    if (String(booking.Provider) !== String(req.user._id)) {
       sendError(
         res,
         403,
-        "Only the assigned specialist can mark Customer attendance."
+        "Only the assigned provider can mark customer attendance."
       );
       return;
     }
 
-    Booking.attendance = nextAttendance;
-    await Booking.save();
-    await Booking.populate("Customer", Customer_PUBLIC_SELECT);
-
-    const existingRx = await Prescription.findOne({
-      Booking: Booking._id,
-    }).sort({ createdAt: -1 });
+    booking.attendance = nextAttendance;
+    await booking.save();
+    await booking.populate("Customer", Customer_PUBLIC_SELECT);
 
     res.status(200).json({
       status: "ok",
       Booking: formatProviderBooking(
-        Booking as unknown as Parameters<typeof formatProviderBooking>[0],
-        existingRx
+        booking as unknown as Parameters<typeof formatProviderBooking>[0]
       ),
     });
   } catch {
-    sendError(res, 500, "Failed to update Customer attendance.");
-  }
-};
-
-export const createBookingPrescription = async (
-  req: AuthenticatedRequest,
-  res: Response
-): Promise<void> => {
-  if (!req.user) {
-    sendError(res, 401, "Authentication required.");
-    return;
-  }
-
-  const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
-  if (!mongoose.Types.ObjectId.isValid(id)) {
-    sendError(res, 404, "Booking not found.");
-    return;
-  }
-
-  const rxGuard = validateAllowedBody(
-    req.body,
-    ["medicines", "advice"],
-    ["Provider", "Customer", "Booking"]
-  );
-  if (!rxGuard.ok) {
-    sendError(res, 403, rxGuard.message);
-    return;
-  }
-
-  const body = rxGuard.data;
-  const rawMedicines = body.medicines;
-  const advice = typeof body.advice === "string" ? body.advice.trim() : "";
-
-  if (!Array.isArray(rawMedicines) || rawMedicines.length === 0) {
-    sendError(res, 400, "At least one medicine entry is required.");
-    return;
-  }
-
-  const medicines: Array<{ name: string; dosage: string; duration: string }> =
-    [];
-
-  for (const item of rawMedicines) {
-    if (typeof item !== "object" || item === null) {
-      sendError(res, 400, "Each medicine must include name, dosage, and duration.");
-      return;
-    }
-
-    const record = item as Record<string, unknown>;
-    const name = typeof record.name === "string" ? record.name.trim() : "";
-    const dosage =
-      typeof record.dosage === "string" ? record.dosage.trim() : "";
-    const duration =
-      typeof record.duration === "string" ? record.duration.trim() : "";
-
-    if (!name || !dosage || !duration) {
-      sendError(res, 400, "Each medicine must include name, dosage, and duration.");
-      return;
-    }
-
-    medicines.push({ name, dosage, duration });
-  }
-
-  try {
-    const Booking = await Booking.findById(id);
-
-    if (!Booking) {
-      sendError(res, 404, "Booking not found.");
-      return;
-    }
-
-    if (String(Booking.Provider) !== String(req.user._id)) {
-      sendError(res, 404, "Booking not found.");
-      return;
-    }
-
-    if (Booking.status !== "Completed") {
-      sendError(res, 400, "Prescriptions can only be written after the Booking is marked Completed.");
-      return;
-    }
-
-    const prescription = await Prescription.create({
-      Booking: Booking._id,
-      Provider: req.user._id,
-      Customer: Booking.Customer,
-      medicines,
-      ...(advice ? { advice } : {}),
-    });
-
-    res.status(201).json({
-      status: "ok",
-      prescription: formatPrescription(prescription),
-    });
-  } catch {
-    sendError(res, 500, "Failed to save prescription.");
+    sendError(res, 500, "Failed to update customer attendance.");
   }
 };
 
@@ -1042,6 +923,7 @@ export const createBooking = async (
       "date",
       "slotId",
       "slotTime",
+      "packageId",
       "contactPhone",
       "reason",
       "medicalHistory",
@@ -1057,6 +939,8 @@ export const createBooking = async (
   const ProviderId =
     typeof body.ProviderId === "string" ? body.ProviderId.trim() : "";
   const slotId = typeof body.slotId === "string" ? body.slotId.trim() : "";
+  const packageId =
+    typeof body.packageId === "string" ? body.packageId.trim() : "";
   const slotTimeRaw =
     typeof body.slotTime === "string" ? body.slotTime.trim() : "";
   const rawContactPhone =
@@ -1067,12 +951,12 @@ export const createBooking = async (
   const dateInput = normalizeDateToUtcMidnight(body.date);
 
   if (!ProviderId || !mongoose.Types.ObjectId.isValid(ProviderId)) {
-    sendError(res, 400, "Please provide a valid specialist ID.");
+    sendError(res, 400, "Please provide a valid provider ID.");
     return;
   }
 
   if (!slotId && !slotTimeRaw) {
-    sendError(res, 400, "Please select a consultation slot.");
+    sendError(res, 400, "Please select a booking slot.");
     return;
   }
 
@@ -1107,8 +991,39 @@ export const createBooking = async (
     });
 
     if (!Provider) {
-      sendError(res, 400, "Selected specialist is not available for booking.");
+      sendError(res, 400, "Selected provider is not available for booking.");
       return;
+    }
+
+    // 1b. If a service package was chosen, verify it belongs to this provider and is active
+    let selectedServicePackage: IBookingServicePackage | undefined;
+    if (packageId) {
+      if (!mongoose.Types.ObjectId.isValid(packageId)) {
+        sendError(res, 400, "Selected service package is invalid.");
+        return;
+      }
+
+      const pkg = await ServicePackage.findOne({
+        _id: packageId,
+        Provider: Provider._id,
+        isActive: true,
+      });
+
+      if (!pkg) {
+        sendError(
+          res,
+          404,
+          "Selected service package was not found for this provider."
+        );
+        return;
+      }
+
+      selectedServicePackage = {
+        packageId: pkg._id as mongoose.Types.ObjectId,
+        name: pkg.name,
+        price: pkg.price,
+        includedItems: pkg.includedItems,
+      };
     }
 
     // 2. Locate the slot belonging to that Provider
@@ -1126,7 +1041,7 @@ export const createBooking = async (
       });
 
       if (!existingSlot) {
-        sendError(res, 404, "Selected slot does not belong to this specialist.");
+        sendError(res, 404, "Selected slot does not belong to this provider.");
         return;
       }
 
@@ -1160,7 +1075,7 @@ export const createBooking = async (
       });
 
       if (!existingSlot) {
-        sendError(res, 404, "No matching slot found for this specialist on that date.");
+        sendError(res, 404, "No matching slot found for this provider on that date.");
         return;
       }
 
@@ -1204,8 +1119,9 @@ export const createBooking = async (
       return;
     }
 
-    const consultationFee =
-      typeof reservedSlot.fee === "number" && reservedSlot.fee > 0
+    const consultationFee = selectedServicePackage
+      ? selectedServicePackage.price
+      : typeof reservedSlot.fee === "number" && reservedSlot.fee > 0
         ? reservedSlot.fee
         : (Provider.consultationFee ?? 0);
 
@@ -1215,10 +1131,13 @@ export const createBooking = async (
         createdAt.getTime() + PENDING_HOLD_DURATION_MS
       );
 
-      const Booking = await Booking.create({
+      const booking = await Booking.create({
         Customer: req.user._id,
         Provider: Provider._id,
         slot: reservedSlot._id,
+        ...(selectedServicePackage
+          ? { servicePackage: selectedServicePackage }
+          : {}),
         date: reservedSlot.date,
         slotTime: reservedSlot.startTime,
         consultationMode: normalizeConsultationMode(reservedSlot.mode),
@@ -1240,22 +1159,22 @@ export const createBooking = async (
         date: reservedSlot.date.toISOString().slice(0, 10),
       });
 
-      await Booking.populate("Provider", Provider_PUBLIC_SELECT);
-    await Booking.populate("slot", "mode");
+      await booking.populate("Provider", Provider_PUBLIC_SELECT);
+      await booking.populate("slot", "mode");
 
       const dateLabel = reservedSlot.date.toISOString().slice(0, 10);
       await createNotification({
         recipient: Provider._id as mongoose.Types.ObjectId,
         type: "booking_created",
-        title: "New Booking Booked",
-        message: `${req.user.name} booked a consultation on ${dateLabel} at ${reservedSlot.startTime}.`,
-        link: "/dashboard/operator/Customers",
+        title: "New Booking Received",
+        message: `${req.user.name} booked a service on ${dateLabel} at ${reservedSlot.startTime}.`,
+        link: "/dashboard/operator/customers",
       });
 
       res.status(201).json({
         status: "ok",
         Booking: formatBooking(
-          Booking as unknown as Parameters<typeof formatBooking>[0]
+          booking as unknown as Parameters<typeof formatBooking>[0]
         ),
         consultationFee,
       });
@@ -1299,24 +1218,24 @@ export const getBookingById = async (
   }
 
   try {
-    const Booking = await Booking.findById(id)
+    const booking = await Booking.findById(id)
       .populate("Provider", Provider_PUBLIC_SELECT)
       .populate("slot", "mode");
 
-    if (!Booking) {
+    if (!booking) {
       sendError(res, 404, "Booking not found.");
       return;
     }
 
     const userId = String(req.user._id);
     const isOwner =
-      String(Booking.Customer) === userId ||
+      String(booking.Customer) === userId ||
       String(
-        Booking.Provider &&
-          typeof Booking.Provider === "object" &&
-          "_id" in Booking.Provider
-          ? Booking.Provider._id
-          : Booking.Provider
+        booking.Provider &&
+          typeof booking.Provider === "object" &&
+          "_id" in booking.Provider
+          ? booking.Provider._id
+          : booking.Provider
       ) === userId ||
       req.user.role === "admin";
 
@@ -1328,7 +1247,7 @@ export const getBookingById = async (
     res.status(200).json({
       status: "ok",
       Booking: formatBooking(
-        Booking as unknown as Parameters<typeof formatBooking>[0]
+        booking as unknown as Parameters<typeof formatBooking>[0]
       ),
     });
   } catch {

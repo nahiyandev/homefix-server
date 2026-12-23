@@ -9,7 +9,7 @@ const aiChatRateLimiter = createUserRateLimiter({
   maxRequests: 20,
   windowMs: 60 * 60 * 1000, // 20 messages per hour per user
   message:
-    "You have reached the hourly limit (20 messages/hour) for the AI Health Assistant. Please wait a little and try again.",
+    "You have reached the hourly limit (20 messages/hour) for the AI Service Assistant. Please wait a little and try again.",
 });
 
 aiRouter.post("/chat", authenticate, aiChatRateLimiter, postAiChat);

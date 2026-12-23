@@ -2,8 +2,8 @@ import mongoose, { type Document, type Model, Schema } from "mongoose";
 
 export const RECORD_CATEGORIES = [
   "Report",
-  "Prescription",
-  "Test Result",
+  "Receipt",
+  "Warranty",
   "Other",
 ] as const;
 export type RecordCategory = (typeof RECORD_CATEGORIES)[number];

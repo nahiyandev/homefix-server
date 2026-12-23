@@ -23,7 +23,7 @@ export const postAiChat = async (
   const message = typeof body.message === "string" ? body.message.trim() : "";
 
   if (!message) {
-    sendError(res, 400, "Please describe your symptoms before sending a message.");
+    sendError(res, 400, "Please describe your home service issue before sending a message.");
     return;
   }
 
@@ -70,7 +70,7 @@ export const postAiChat = async (
     const errMsg =
       error instanceof Error
         ? error.message
-        : "AI Health Assistant is temporarily unavailable. Please try again.";
+        : "AI Service Assistant is temporarily unavailable. Please try again.";
     sendError(res, 502, errMsg, "BAD_GATEWAY");
   }
 };
@@ -90,7 +90,7 @@ export const getAiSpecialists = async (
     };
 
     if (specialty) {
-      filter.department = new RegExp(`^${escapeRegex(specialty)}$`, "i");
+      filter.category = new RegExp(`^${escapeRegex(specialty)}$`, "i");
     }
 
     const docs = await User.find(filter).sort({ name: 1 }).limit(6);
@@ -109,6 +109,6 @@ export const getAiSpecialists = async (
       Providers: formatted,
     });
   } catch {
-    sendError(res, 500, "Failed to load recommended specialists.");
+    sendError(res, 500, "Failed to load recommended providers.");
   }
 };

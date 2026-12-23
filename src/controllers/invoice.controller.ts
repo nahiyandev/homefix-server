@@ -15,7 +15,7 @@ interface PopulatedUser {
   name: string;
   email?: string;
   phone?: string;
-  department?: string;
+  category?: string;
   clinic?: string;
   location?: string;
   licenseNumber?: string;
@@ -134,70 +134,70 @@ export const downloadPaymentInvoice = async (
   }
 
   try {
-    const [Booking, siteSettings] = await Promise.all([
+    const [booking, siteSettings] = await Promise.all([
       Booking.findById(BookingId)
         .populate("Customer", "name email phone")
         .populate(
           "Provider",
-          "name department clinic location licenseNumber experienceYears"
+          "name category clinic location licenseNumber experienceYears"
         ),
       SiteSettings.findOne({ key: "default" }).lean(),
     ]);
 
-    if (!Booking) {
+    if (!booking) {
       sendError(res, 404, "Booking not found.");
       return;
     }
 
-    const CustomerObj = Booking.Customer as unknown as PopulatedUser | null;
-    const ProviderObj = Booking.Provider as unknown as PopulatedUser | null;
+    const CustomerObj = booking.Customer as unknown as PopulatedUser | null;
+    const ProviderObj = booking.Provider as unknown as PopulatedUser | null;
     const ownerId = CustomerObj
       ? String(CustomerObj._id)
-      : String(Booking.Customer);
+      : String(booking.Customer);
 
     if (ownerId !== String(req.user._id)) {
       sendError(res, 404, "Booking not found.");
       return;
     }
 
-    if (Booking.paymentStatus !== "Paid") {
+    if (booking.paymentStatus !== "Paid") {
       sendError(
         res,
         400,
-        "Invoice download is only available for paid Bookings."
+        "Invoice download is only available for paid bookings."
       );
       return;
     }
 
     const transaction = await Transaction.findOne({
-      Booking: Booking._id,
+      Booking: booking._id,
       status: "Paid",
     }).sort({ createdAt: -1 });
 
     const transactionId =
       transaction?.transactionId ||
-      Booking.transactionId ||
-      `SC-${String(Booking._id).slice(-8).toUpperCase()}`;
+      booking.transactionId ||
+      `HF-${String(booking._id).slice(-8).toUpperCase()}`;
     const invoiceNumber = deriveInvoiceNumber(transactionId);
     const paymentMethod = formatPaymentMethodLabel(transaction?.method);
     const cardSuffix = transaction?.cardLast4 || MISSING_PLACEHOLDER;
     const paymentMethodDisplay = `${paymentMethod} \u2022\u2022\u2022\u2022 ${cardSuffix}`;
-    const paymentDate = transaction?.createdAt || Booking.createdAt;
+    const paymentDate = transaction?.createdAt || booking.createdAt;
     const amountPaid =
       typeof transaction?.amount === "number"
         ? transaction.amount
-        : Booking.consultationFee;
-    const consultationFee =
-      typeof Booking.consultationFee === "number" &&
-      Booking.consultationFee > 0
-        ? Booking.consultationFee
+        : booking.consultationFee;
+    const serviceFee =
+      typeof booking.consultationFee === "number" &&
+      booking.consultationFee > 0
+        ? booking.consultationFee
         : amountPaid;
 
     const officeAddress = displayValue(siteSettings?.officeAddress);
     const officePhone = displayValue(siteSettings?.officePhone);
     const officeEmail = displayValue(siteSettings?.officeEmail);
 
-    const ProviderBmdc = displayValue(ProviderObj?.licenseNumber);
+    const providerLicense = displayValue(ProviderObj?.licenseNumber);
     const ProviderExperience =
       typeof ProviderObj?.experienceYears === "number"
         ? `${ProviderObj.experienceYears} ${ProviderObj.experienceYears === 1 ? "year" : "years"}`
@@ -317,7 +317,7 @@ export const downloadPaymentInvoice = async (
       color: colorWhite,
     });
 
-    drawTextTop("Telehealth & Specialist Care Booking Platform", brandTextX, 60, {
+    drawTextTop("Home Service Booking Platform", brandTextX, 60, {
       font: fontRegular,
       size: 10,
       color: colorMint,
@@ -474,9 +474,9 @@ export const downloadPaymentInvoice = async (
       }
     );
 
-    // Right card: Specialist Details (BMDC + Experience + Clinic + Location)
+    // Right card: Provider Details
     let rightY = cardTop + 12;
-    drawTextTop("Specialist Details", rightCardX + 12, rightY, {
+    drawTextTop("Service Provider Details", rightCardX + 12, rightY, {
       font: fontBold,
       size: 10,
       color: colorTealDark,
@@ -490,7 +490,7 @@ export const downloadPaymentInvoice = async (
     });
     rightY += 15;
     drawTextTop(
-      `Department: ${displayValue(ProviderObj?.department)}`,
+      `Category: ${displayValue(ProviderObj?.category)}`,
       rightCardX + 12,
       rightY,
       {
@@ -502,7 +502,7 @@ export const downloadPaymentInvoice = async (
     );
     rightY += 13.5;
     drawTextTop(
-      `BMDC No: ${ProviderBmdc}  |  Exp: ${ProviderExperience}`,
+      `License ID: ${providerLicense}  |  Exp: ${ProviderExperience}`,
       rightCardX + 12,
       rightY,
       {
@@ -514,7 +514,7 @@ export const downloadPaymentInvoice = async (
     );
     rightY += 13.5;
     drawTextTop(
-      `Clinic: ${displayValue(ProviderObj?.clinic)}`,
+      `Service Area: ${displayValue(ProviderObj?.clinic)}`,
       rightCardX + 12,
       rightY,
       {
@@ -539,8 +539,8 @@ export const downloadPaymentInvoice = async (
 
     y = cardTop + cardHeight + 22;
 
-    // Consultation Details table
-    drawTextTop("Consultation Details", 48, y, {
+    // Service Booking Details table
+    drawTextTop("Service Booking Details", 48, y, {
       font: fontBold,
       size: 11,
       color: colorSlate900,
@@ -593,7 +593,9 @@ export const downloadPaymentInvoice = async (
     });
 
     drawTextTop(
-      `Consultation \u2014 ${displayValue(ProviderObj?.department)}`,
+      booking.servicePackage?.name
+        ? `Package: ${booking.servicePackage.name}`
+        : `Home Service \u2014 ${displayValue(ProviderObj?.category)}`,
       60,
       y + 12,
       {
@@ -603,19 +605,19 @@ export const downloadPaymentInvoice = async (
         width: 190,
       }
     );
-    drawTextTop(formatDisplayDate(Booking.date), 258, y + 12, {
+    drawTextTop(formatDisplayDate(booking.date), 258, y + 12, {
       font: fontRegular,
       size: 9.5,
       color: colorSlate900,
       width: 118,
     });
-    drawTextTop(Booking.slotTime, 382, y + 12, {
+    drawTextTop(booking.slotTime, 382, y + 12, {
       font: fontRegular,
       size: 9.5,
       color: colorSlate900,
       width: 70,
     });
-    drawTextTop(`BDT ${consultationFee.toLocaleString("en-US")}`, 458, y + 12, {
+    drawTextTop(`BDT ${serviceFee.toLocaleString("en-US")}`, 458, y + 12, {
       font: fontBold,
       size: 9.5,
       color: colorSlate900,
@@ -625,7 +627,7 @@ export const downloadPaymentInvoice = async (
 
     y += 48;
 
-    // Summary box (Consultation Fee + Total Paid)
+    // Summary box (Service Fee + Total Paid)
     const summaryBoxX = 327;
     const summaryBoxW = 220;
     const summaryBoxH = 66;
@@ -639,13 +641,13 @@ export const downloadPaymentInvoice = async (
       borderWidth: 1,
     });
 
-    drawTextTop("Consultation Fee", summaryBoxX + 14, y + 12, {
+    drawTextTop("Service Fee", summaryBoxX + 14, y + 12, {
       font: fontRegular,
       size: 9.5,
       color: colorSlate600,
     });
     drawTextTop(
-      `BDT ${consultationFee.toLocaleString("en-US")}`,
+      `BDT ${serviceFee.toLocaleString("en-US")}`,
       summaryBoxX + 110,
       y + 12,
       {
@@ -729,7 +731,7 @@ export const downloadPaymentInvoice = async (
       }
     );
     drawTextTop(
-      "Verify this invoice at HomeFix-health.vercel.app",
+      "Verify this invoice on HomeFix",
       136,
       qrTop + 39,
       {
@@ -740,7 +742,7 @@ export const downloadPaymentInvoice = async (
       }
     );
     drawTextTop(
-      `HomeFix \u2014 Telehealth & Specialist Care Booking Platform. This invoice confirms payment received via ${paymentMethod}.`,
+      `HomeFix \u2014 Home Service Booking Platform. This invoice confirms payment received via ${paymentMethod}.`,
       136,
       qrTop + 56,
       {

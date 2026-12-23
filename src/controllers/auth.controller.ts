@@ -2,7 +2,7 @@ import crypto from "crypto";
 import type { Request, Response } from "express";
 import { OAuth2Client } from "google-auth-library";
 import { env } from "../config/env";
-import { Department } from "../models/department.model";
+import { Category } from "../models/category.model";
 import { User } from "../models/user.model";
 import { sendPasswordResetEmail } from "../services/email.service";
 import type { AuthenticatedRequest } from "../types/auth-request";
@@ -28,7 +28,7 @@ const REGISTER_ALLOWED_FIELDS = [
   "password",
   "role",
   "profileImage",
-  "department",
+  "category",
   "consultationFee",
   "clinic",
   "location",
@@ -60,7 +60,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
     password,
     role,
     profileImage,
-    department,
+    category,
     consultationFee,
     clinic,
     location,
@@ -76,20 +76,20 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    let resolvedDepartment = department;
-    if (role === "operator" && department) {
-      const managedDept = await Department.findOne({
-        name: new RegExp(`^${escapeRegex(department)}$`, "i"),
+    let resolvedCategory = category;
+    if (role === "operator" && category) {
+      const managedCat = await Category.findOne({
+        name: new RegExp(`^${escapeRegex(category)}$`, "i"),
       });
-      if (!managedDept) {
+      if (!managedCat) {
         sendError(
           res,
           400,
-          "Please select one of the managed HomeFix departments."
+          "Please select one of the managed HomeFix service categories."
         );
         return;
       }
-      resolvedDepartment = managedDept.name;
+      resolvedCategory = managedCat.name;
     }
 
     const user = await User.create({
@@ -98,8 +98,8 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       password,
       role,
       ...(profileImage ? { profileImage } : {}),
-      ...(role === "operator" && resolvedDepartment
-        ? { department: resolvedDepartment }
+      ...(role === "operator" && resolvedCategory
+        ? { category: resolvedCategory }
         : {}),
       ...(role === "operator" && typeof consultationFee === "number"
         ? { consultationFee }

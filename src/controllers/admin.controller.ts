@@ -105,7 +105,7 @@ export const getAdminAnalytics = async (
           },
         },
       ]),
-      Booking.aggregate<{ department: string; count: number }>([
+      Booking.aggregate<{ category: string; count: number }>([
         {
           $lookup: {
             from: "users",
@@ -117,12 +117,12 @@ export const getAdminAnalytics = async (
         { $unwind: "$ProviderInfo" },
         {
           $match: {
-            "ProviderInfo.department": { $exists: true, $nin: [null, ""] },
+            "ProviderInfo.category": { $exists: true, $nin: [null, ""] },
           },
         },
         {
           $group: {
-            _id: "$ProviderInfo.department",
+            _id: "$ProviderInfo.category",
             count: { $sum: 1 },
           },
         },
@@ -131,7 +131,7 @@ export const getAdminAnalytics = async (
         {
           $project: {
             _id: 0,
-            department: "$_id",
+            category: "$_id",
             count: 1,
           },
         },
@@ -140,18 +140,18 @@ export const getAdminAnalytics = async (
         status: { $ne: "Cancelled" },
         paymentStatus: { $ne: "Paid" },
       }),
-      User.aggregate<{ department: string; ProviderCount: number }>([
+      User.aggregate<{ category: string; ProviderCount: number }>([
         {
           $match: {
             role: "operator",
             isVerified: true,
             isSuspended: { $ne: true },
-            department: { $exists: true, $nin: [null, ""] },
+            category: { $exists: true, $nin: [null, ""] },
           },
         },
         {
           $group: {
-            _id: "$department",
+            _id: "$category",
             ProviderCount: { $sum: 1 },
           },
         },
@@ -160,7 +160,7 @@ export const getAdminAnalytics = async (
         {
           $project: {
             _id: 0,
-            department: "$_id",
+            category: "$_id",
             ProviderCount: 1,
           },
         },
@@ -289,7 +289,7 @@ export const getPendingProviders = async (
     if (search) {
       const regex = new RegExp(escapeRegex(search), "i");
       (filter.$and as unknown[]).push({
-        $or: [{ name: regex }, { department: regex }],
+        $or: [{ name: regex }, { category: regex }],
       });
     }
 
@@ -305,7 +305,7 @@ export const getPendingProviders = async (
           name: doc.name,
           email: doc.email,
           ...(doc.profileImage ? { profileImage: doc.profileImage } : {}),
-          ...(doc.department ? { department: doc.department } : {}),
+          ...(doc.category ? { category: doc.category } : {}),
           ...(doc.clinic ? { clinic: doc.clinic } : {}),
           ...(doc.location ? { location: doc.location } : {}),
           ...(doc.licenseNumber ? { licenseNumber: doc.licenseNumber } : {}),
@@ -388,7 +388,7 @@ export const verifyProvider = async (
           ? "Provider Account Verified"
           : "Verification Request Update",
         message: body.verified
-          ? "Congratulations! Your specialist profile is now verified and visible to Customers."
+          ? "Congratulations! Your provider profile is now verified and visible to customers."
           : `Your verification request was not approved: ${target.rejectionReason}`,
         link: "/dashboard/operator",
       }),
@@ -428,12 +428,12 @@ export const getAdminUsers = async (
 
     const filter: Record<string, unknown> = {};
 
-    if (
-      roleParam &&
-      roleParam !== "all" &&
-      USER_ROLES.includes(roleParam as UserRole)
-    ) {
-      filter.role = roleParam;
+    if (roleParam && roleParam !== "all") {
+      const normalizedRole =
+        roleParam === "customer" ? "Customer" : roleParam;
+      if (USER_ROLES.includes(normalizedRole as UserRole)) {
+        filter.role = normalizedRole;
+      }
     }
 
     if (search) {
@@ -486,10 +486,18 @@ export const updateUserRole = async (
   }
 
   const body = roleGuard.data;
-  const nextRole =
+  const rawNextRole =
     typeof body.role === "string" ? body.role.trim().toLowerCase() : "";
+  const nextRole: UserRole | "" =
+    rawNextRole === "customer"
+      ? "Customer"
+      : rawNextRole === "operator"
+        ? "operator"
+        : rawNextRole === "admin"
+          ? "admin"
+          : "";
 
-  if (!USER_ROLES.includes(nextRole as UserRole)) {
+  if (!nextRole || !USER_ROLES.includes(nextRole)) {
     sendError(res, 400, "Role must be 'Customer', 'operator', or 'admin'.");
     return;
   }
@@ -502,30 +510,8 @@ export const updateUserRole = async (
       return;
     }
 
-    target.role = nextRole as UserRole;
+    target.role = nextRole;
     await target.save();
-
-    await Promise.all([
-      createNotification({
-        recipient: target._id as mongoose.Types.ObjectId,
-        type: "Provider_verified",
-        title: body.verified
-          ? "Provider Account Verified"
-          : "Verification Request Update",
-        message: body.verified
-          ? "Congratulations! Your specialist profile is now verified and visible to Customers."
-          : `Your verification request was not approved: ${target.rejectionReason}`,
-        link: "/dashboard/operator",
-      }),
-      ...(body.verified && target.email
-        ? [
-            sendProviderVerifiedEmail({
-              to: target.email,
-              ProviderName: target.name,
-            }),
-          ]
-        : []),
-    ]);
 
     res.status(200).json({
       status: "ok",
@@ -715,7 +701,7 @@ interface AdminBookingAggRow {
   ProviderInfo?: {
     _id: mongoose.Types.ObjectId;
     name?: string;
-    department?: string;
+    category?: string;
     clinic?: string;
   };
 }
@@ -795,7 +781,7 @@ export const getAdminBookings = async (
           localField: "Provider",
           foreignField: "_id",
           as: "ProviderInfo",
-          pipeline: [{ $project: { name: 1, department: 1, clinic: 1 } }],
+          pipeline: [{ $project: { name: 1, category: 1, clinic: 1 } }],
         },
       },
       {
@@ -856,9 +842,9 @@ export const getAdminBookings = async (
           Provider: row.ProviderInfo
             ? {
                 id: String(row.ProviderInfo._id),
-                name: row.ProviderInfo.name || "Unknown Specialist",
-                ...(row.ProviderInfo.department
-                  ? { department: row.ProviderInfo.department }
+                name: row.ProviderInfo.name || "Unknown Provider",
+                ...(row.ProviderInfo.category
+                  ? { category: row.ProviderInfo.category }
                   : {}),
                 ...(row.ProviderInfo.clinic
                   ? { clinic: row.ProviderInfo.clinic }

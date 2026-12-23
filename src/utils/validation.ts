@@ -14,7 +14,7 @@ export interface RegistrationValidationResult {
     password: string;
     role: RegistrationRole;
     profileImage?: string;
-    department?: string;
+    category?: string;
     consultationFee?: number;
     clinic?: string;
     location?: string;
@@ -51,7 +51,14 @@ export const validateRegistrationInput = (
   const email =
     typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   const password = typeof body.password === "string" ? body.password : "";
-  const rawRole = typeof body.role === "string" ? body.role.trim().toLowerCase() : "Customer";
+  const rawRoleLower =
+    typeof body.role === "string" ? body.role.trim().toLowerCase() : "customer";
+  const rawRole: RegistrationRole | "" =
+    rawRoleLower === "customer"
+      ? "Customer"
+      : rawRoleLower === "operator"
+        ? "operator"
+        : "";
   const profileImage =
     typeof body.profileImage === "string" ? body.profileImage.trim() : "";
 
@@ -101,7 +108,7 @@ export const validateRegistrationInput = (
     }
   }
 
-  let department: string | undefined;
+  let category: string | undefined;
   let consultationFee: number | undefined;
   let clinic: string | undefined;
   let location: string | undefined;
@@ -110,16 +117,16 @@ export const validateRegistrationInput = (
   let experienceYears: number | undefined;
 
   if (rawRole === "operator") {
-    if (body.department !== undefined && body.department !== "") {
-      if (typeof body.department !== "string") {
-        return { valid: false, error: "Department must be a string." };
+    if (body.category !== undefined && body.category !== "") {
+      if (typeof body.category !== "string") {
+        return { valid: false, error: "Service category must be a string." };
       }
-      department = body.department.trim() || undefined;
+      category = body.category.trim() || undefined;
     }
 
     if (body.clinic !== undefined && body.clinic !== "") {
       if (typeof body.clinic !== "string") {
-        return { valid: false, error: "Clinic must be a string." };
+        return { valid: false, error: "Service area must be a string." };
       }
       clinic = body.clinic.trim() || undefined;
     }
@@ -133,7 +140,7 @@ export const validateRegistrationInput = (
 
     if (body.licenseNumber !== undefined && body.licenseNumber !== "") {
       if (typeof body.licenseNumber !== "string") {
-        return { valid: false, error: "BMDC registration number must be a string." };
+        return { valid: false, error: "License or trade ID must be a string." };
       }
       licenseNumber = body.licenseNumber.trim() || undefined;
     }
@@ -170,7 +177,7 @@ export const validateRegistrationInput = (
       if (!Number.isFinite(fee) || fee <= 0) {
         return {
           valid: false,
-          error: "Consultation fee must be a positive number.",
+          error: "Service fee must be a positive number.",
         };
       }
       consultationFee = fee;
@@ -200,7 +207,7 @@ export const validateRegistrationInput = (
       password,
       role: rawRole,
       ...(profileImage ? { profileImage } : {}),
-      ...(department ? { department } : {}),
+      ...(category ? { category } : {}),
       ...(typeof consultationFee === "number" ? { consultationFee } : {}),
       ...(clinic ? { clinic } : {}),
       ...(location ? { location } : {}),

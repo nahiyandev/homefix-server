@@ -57,7 +57,7 @@ const reviewSchema = new Schema<IReview>(
     moderationStatus: {
       type: String,
       enum: REVIEW_MODERATION_STATUSES,
-      default: "pending",
+      default: "approved",
     },
     createdAt: {
       type: Date,

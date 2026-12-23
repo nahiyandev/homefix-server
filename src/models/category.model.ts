@@ -1,13 +1,13 @@
 import mongoose, { type Document, type Model } from "mongoose";
 
-export interface IDepartment extends Document {
+export interface ICategory extends Document {
   name: string;
   description?: string;
   createdAt: Date;
   updatedAt: Date;
 }
 
-const departmentSchema = new mongoose.Schema<IDepartment>(
+const categorySchema = new mongoose.Schema<ICategory>(
   {
     name: {
       type: String,
@@ -28,11 +28,11 @@ const departmentSchema = new mongoose.Schema<IDepartment>(
   }
 );
 
-departmentSchema.index(
+categorySchema.index(
   { name: 1 },
   { unique: true, collation: { locale: "en", strength: 2 } }
 );
 
-export const Department: Model<IDepartment> =
-  (mongoose.models.Department as Model<IDepartment> | undefined) ||
-  mongoose.model<IDepartment>("Department", departmentSchema);
+export const Category: Model<ICategory> =
+  (mongoose.models.Category as Model<ICategory> | undefined) ||
+  mongoose.model<ICategory>("Category", categorySchema);

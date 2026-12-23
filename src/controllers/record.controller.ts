@@ -45,13 +45,13 @@ export const handleRecordUploadMiddleware = (
       return;
     }
     if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
-      sendError(res, 400, "Medical record file must be 5 MB or smaller.");
+      sendError(res, 400, "Document file must be 5 MB or smaller.");
       return;
     }
     sendError(
       res,
       400,
-      err instanceof Error ? err.message : "Invalid medical record file."
+      err instanceof Error ? err.message : "Invalid document file."
     );
   });
 };
@@ -87,13 +87,13 @@ export const createMedicalRecord = async (
   }
 
   if (!req.file) {
-    sendError(res, 400, "Please attach a report, prescription, or test result file.");
+    sendError(res, 400, "Please attach a report, receipt, or warranty file.");
     return;
   }
 
   const body = (req.body ?? {}) as Record<string, unknown>;
   const rawTitle = typeof body.title === "string" ? body.title.trim() : "";
-  const title = rawTitle || req.file.originalname || "Medical Record";
+  const title = rawTitle || req.file.originalname || "Service Document";
   const rawCategory =
     typeof body.category === "string" ? body.category.trim() : "Report";
   const category: RecordCategory = RECORD_CATEGORIES.includes(
@@ -147,7 +147,7 @@ export const createMedicalRecord = async (
       record: formatRecord(record),
     });
   } catch {
-    sendError(res, 500, "Failed to upload medical record.");
+    sendError(res, 500, "Failed to upload document.");
   }
 };
 
@@ -170,7 +170,7 @@ export const getMyMedicalRecords = async (
       records: records.map(formatRecord),
     });
   } catch {
-    sendError(res, 500, "Failed to load your medical records.");
+    sendError(res, 500, "Failed to load your service documents.");
   }
 };
 
@@ -208,7 +208,7 @@ export const getCustomerMedicalRecords = async (
       sendError(
         res,
         403,
-        "Forbidden. You do not have permission to view this Customer's medical records."
+        "Forbidden. You do not have permission to view this customer's service documents."
       );
       return;
     }
@@ -222,7 +222,7 @@ export const getCustomerMedicalRecords = async (
       records: records.map(formatRecord),
     });
   } catch {
-    sendError(res, 500, "Failed to load Customer medical records.");
+    sendError(res, 500, "Failed to load customer service documents.");
   }
 };
 
@@ -237,14 +237,14 @@ export const deleteMyMedicalRecord = async (
 
   const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
   if (!mongoose.Types.ObjectId.isValid(id)) {
-    sendError(res, 404, "Medical record not found.");
+    sendError(res, 404, "Service document not found.");
     return;
   }
 
   try {
     const record = await MedicalRecord.findById(id);
     if (!record) {
-      sendError(res, 404, "Medical record not found.");
+      sendError(res, 404, "Service document not found.");
       return;
     }
 
@@ -261,9 +261,9 @@ export const deleteMyMedicalRecord = async (
     res.status(200).json({
       status: "ok",
       id: String(record._id),
-      message: "Medical record deleted.",
+      message: "Service document deleted.",
     });
   } catch {
-    sendError(res, 500, "Failed to delete medical record.");
+    sendError(res, 500, "Failed to delete service document.");
   }
 };

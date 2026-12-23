@@ -1,6 +1,6 @@
 import type { Request, Response } from "express";
 import { Booking } from "../models/Booking.model";
-import { Department } from "../models/department.model";
+import { Category } from "../models/category.model";
 import { APPROVED_REVIEW_FILTER, Review } from "../models/review.model";
 import { User } from "../models/user.model";
 import { sendError } from "../utils/http-error";
@@ -12,7 +12,7 @@ export const getPublicAnalytics = async (
   try {
     const [
       verifiedProviders,
-      departmentsCount,
+      categoriesCount,
       completedBookings,
       totalReviews,
       ratingAgg,
@@ -22,7 +22,7 @@ export const getPublicAnalytics = async (
         isVerified: true,
         isSuspended: { $ne: true },
       }),
-      Department.countDocuments({}),
+      Category.countDocuments({}),
       Booking.countDocuments({ status: "Completed" }),
       Review.countDocuments(APPROVED_REVIEW_FILTER),
       Review.aggregate<{ averageRating: number }>([
@@ -47,7 +47,7 @@ export const getPublicAnalytics = async (
       status: "ok",
       analytics: {
         verifiedProviders,
-        departmentsCount,
+        categoriesCount,
         completedBookings,
         totalReviews,
         averageRating,
